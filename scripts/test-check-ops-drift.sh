@@ -498,6 +498,10 @@ else
 fi
 
 # --- mode preservation: toward=repo keeps the repo file's 0755 ---------------
+# NOTE: the two mode-preservation tests below assert only the final content and
+# mode, so they would also pass if chmod ran after mv instead of before. They do
+# not pin operation ordering; the chmod --reference failure test further down
+# covers the ordering-sensitive fail-closed guard.
 MODE_FIX="fixture_mode.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'echo mode-repo' > "$REPO/$MODE_FIX"
 printf '%s\n' '#!/usr/bin/env bash' 'echo mode-deployed' > "$HERMES_SCRIPTS/$MODE_FIX"
@@ -530,6 +534,49 @@ else
   fail "toward=deployed apply -> content copied, deployed stays 0644 (rc=$RC, deployed-mode=$(stat -c '%a' "$HERMES_SCRIPTS/$MODE_FIX"), out=$(<"$SPLIT_OUT"), err=$(<"$SPLIT_ERR"))"
 fi
 
+# --- chmod --reference failure -> fail closed -------------------------------
+# Guard protected: the `chmod --reference="$DST"` failure branch in
+# check-ops-drift.sh. If that branch is removed (or chmod errors are ignored),
+# the copy is applied and this test fails.
+CHMOD_SHIM_DIR="$TMP/chmod-shim"
+mkdir -p "$CHMOD_SHIM_DIR"
+REAL_CHMOD="$(command -v chmod)"
+cat > "$CHMOD_SHIM_DIR/chmod" <<EOF
+#!/usr/bin/env bash
+for a in "\$@"; do
+  case "\$a" in
+    --reference|--reference=*) echo "chmod: simulated --reference failure" >&2; exit 1 ;;
+  esac
+done
+exec "$REAL_CHMOD" "\$@"
+EOF
+chmod +x "$CHMOD_SHIM_DIR/chmod"
+MODE_FAIL_FIX="fixture_mode_fail.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'echo modefail-repo' > "$REPO/$MODE_FAIL_FIX"
+printf '%s\n' '#!/usr/bin/env bash' 'echo modefail-deployed' > "$HERMES_SCRIPTS/$MODE_FAIL_FIX"
+write_jobs "[{\"script\": \"$MODE_FAIL_FIX\"}]"
+mode_fail_before="$(<"$HERMES_SCRIPTS/$MODE_FAIL_FIX")"
+SPLIT_OUT="$TMP/split-stdout.log"
+SPLIT_ERR="$TMP/split-stderr.log"
+set +e
+PATH="$CHMOD_SHIM_DIR:$PATH" \
+HERMES_SCRIPTS_DIR="$HERMES_SCRIPTS" \
+HERMES_CRON_JOBS="$CRON_DIR/jobs.json" \
+REPO_SCRIPTS_DIR="$REPO" \
+  "$CHECKER" --reconcile --toward=deployed --apply >"$SPLIT_OUT" 2>"$SPLIT_ERR"
+RC=$?
+set -e
+MODE_FAIL_LITTER="$(find "$HERMES_SCRIPTS" -maxdepth 1 -name "$MODE_FAIL_FIX.tmp.*" -print)"
+if [ "$RC" -eq 1 ] \
+    && grep -q "ERROR: cannot preserve destination mode" "$SPLIT_ERR" \
+    && ! grep -q "APPLIED" "$SPLIT_OUT" \
+    && [ "$(<"$HERMES_SCRIPTS/$MODE_FAIL_FIX")" = "$mode_fail_before" ] \
+    && [ -z "$MODE_FAIL_LITTER" ]; then
+  pass "chmod --reference failure -> ERROR + exit 1 + destination untouched + no temp litter"
+else
+  fail "chmod --reference failure -> ERROR + exit 1 (rc=$RC, stdout=$(<"$SPLIT_OUT"), stderr=$(<"$SPLIT_ERR"), litter=$MODE_FAIL_LITTER)"
+fi
+
 # --- dirty-worktree refusal: stdout is exactly one REFUSED line --------------
 # --quiet isolates the refusal line from the pre-reconcile INFO listing; the
 # REFUSED line itself must never be gated by --quiet.
@@ -554,6 +601,24 @@ else
   fail "dirty-worktree refusal -> stdout exactly one REFUSED line (rc=$RC, stdout=$(<"$SPLIT_OUT"), stderr=$(<"$SPLIT_ERR"))"
 fi
 rm -f "$REPO"/untracked_split_*.txt
+
+# --- non-quiet dirty-worktree refusal: still exactly one REFUSED line --------
+# Guard protected: the refusal path must emit exactly one REFUSED line on
+# stdout even when ordinary OK/INFO lines are also printed (--quiet only hides
+# those; it must not change the refusal contract).
+for i in {1..3}; do
+  printf 'dirty\n' > "$REPO/untracked_nq_$i.txt"
+done
+repo_nq_before="$(<"$REPO/fixture_diff.sh")"
+capture_split --reconcile --toward=repo --apply
+REFUSED_LINES="$(grep -c '^REFUSED:' "$SPLIT_OUT" || true)"
+if [ "$RC" -eq 1 ] && [ "$REFUSED_LINES" = "1" ] \
+    && [ "$(<"$REPO/fixture_diff.sh")" = "$repo_nq_before" ]; then
+  pass "non-quiet dirty-worktree refusal -> exactly one REFUSED line on stdout"
+else
+  fail "non-quiet dirty-worktree refusal -> exactly one REFUSED line (rc=$RC, count=$REFUSED_LINES, stdout=$(<"$SPLIT_OUT"))"
+fi
+rm -f "$REPO"/untracked_nq_*.txt
 
 # --- git status failure -> ERROR (unverifiable), not a dirty-worktree claim --
 # PATH shim: real git for everything except `git -C <dir> status`, which fails.
@@ -597,7 +662,12 @@ else
   fail "git status failure -> exit 1 + ERROR cannot verify (rc=$RC, stdout=$(<"$SPLIT_OUT"), stderr=$(<"$SPLIT_ERR"))"
 fi
 
-# --- git status warning with rc 0 must NOT be reported as a dirty file -------
+# --- FIX 1: git status warning with rc 0 means cleanliness is UNVERIFIABLE ---
+# Guard protected: the `[ -s "$GIT_ERR_TMP" ]` (status-incomplete) branch in
+# check-ops-drift.sh. If that branch is removed, the empty porcelain output is
+# treated as clean and the copy is applied, so all three tests below fail.
+#
+# Shim: warning on stderr, exit 0, empty stdout -- hiding any real dirty state.
 cat > "$GIT_SHIM_DIR/git" <<EOF
 #!/usr/bin/env bash
 if [ "\${1:-}" = "-C" ] && [ "\${3:-}" = "status" ]; then
@@ -606,11 +676,16 @@ if [ "\${1:-}" = "-C" ] && [ "\${3:-}" = "status" ]; then
 fi
 exec "$REAL_GIT" "\$@"
 EOF
-printf '%s\n' '#!/usr/bin/env bash' 'echo status-warn-repo' > "$REPO/fixture_diff.sh"
-git -C "$REPO_ROOT" add -A
-git_commit status-warn-baseline
+chmod +x "$GIT_SHIM_DIR/git"
+
+# (a) worktree actually clean, warning on stderr only -> still refused.
+git -C "$REPO_ROOT" reset -q --hard
+git -C "$REPO_ROOT" clean -qfd
 printf '%s\n' '#!/usr/bin/env bash' 'echo status-warn-deployed' > "$HERMES_SCRIPTS/fixture_diff.sh"
 write_jobs '[{"script": "fixture_diff.sh"}]'
+repo_warn_before="$(<"$REPO/fixture_diff.sh")"
+SPLIT_OUT="$TMP/split-stdout.log"
+SPLIT_ERR="$TMP/split-stderr.log"
 set +e
 PATH="$GIT_SHIM_DIR:$PATH" \
 HERMES_SCRIPTS_DIR="$HERMES_SCRIPTS" \
@@ -619,16 +694,102 @@ REPO_SCRIPTS_DIR="$REPO" \
   "$CHECKER" --quiet --reconcile --toward=repo --apply >"$SPLIT_OUT" 2>"$SPLIT_ERR"
 RC=$?
 set -e
-if [ "$RC" -eq 0 ] \
-    && grep -q "^APPLIED: cp " "$SPLIT_OUT" \
-    && ! grep -q "REFUSED" "$SPLIT_OUT" \
-    && ! grep -q "repo worktree is dirty" "$SPLIT_ERR" \
-    && ! grep -q "could not open directory" "$SPLIT_OUT" \
-    && cmp -s "$REPO/fixture_diff.sh" "$HERMES_SCRIPTS/fixture_diff.sh" \
-    && grep -q 'status-warn-deployed' "$REPO/fixture_diff.sh"; then
-  pass "git status warning (rc 0) -> not dirty, apply proceeds, warning not listed as a file"
+if [ "$RC" -eq 1 ] \
+    && grep -q "REFUSED: status-incomplete" "$SPLIT_OUT" \
+    && grep -q "could not open directory" "$SPLIT_ERR" \
+    && [ "$(<"$REPO/fixture_diff.sh")" = "$repo_warn_before" ] \
+    && ! grep -q "APPLIED" "$SPLIT_OUT"; then
+  pass "git status warning (rc 0), clean tree -> REFUSED: status-incomplete, file unchanged"
 else
-  fail "git status warning (rc 0) -> not dirty, apply proceeds (rc=$RC, stdout=$(<"$SPLIT_OUT"), stderr=$(<"$SPLIT_ERR"))"
+  fail "git status warning (rc 0), clean tree -> REFUSED: status-incomplete (rc=$RC, stdout=$(<"$SPLIT_OUT"), stderr=$(<"$SPLIT_ERR"))"
+fi
+
+# (b) anti-fail-open: a tracked file IS modified, but the shim hides it. A real
+# git status would list it; the warning alone must force a refusal.
+git -C "$REPO_ROOT" reset -q --hard
+git -C "$REPO_ROOT" clean -qfd
+printf '%s\n' '# tracked modification hidden by the shim' >> "$REPO/fixture_diff.sh"
+write_jobs '[{"script": "fixture_diff.sh"}]'
+repo_hidden_before="$(<"$REPO/fixture_diff.sh")"
+set +e
+PATH="$GIT_SHIM_DIR:$PATH" \
+HERMES_SCRIPTS_DIR="$HERMES_SCRIPTS" \
+HERMES_CRON_JOBS="$CRON_DIR/jobs.json" \
+REPO_SCRIPTS_DIR="$REPO" \
+  "$CHECKER" --quiet --reconcile --toward=repo --apply >"$SPLIT_OUT" 2>"$SPLIT_ERR"
+RC=$?
+set -e
+if [ "$RC" -eq 1 ] \
+    && grep -q "REFUSED: status-incomplete" "$SPLIT_OUT" \
+    && grep -q "could not open directory" "$SPLIT_ERR" \
+    && [ "$(<"$REPO/fixture_diff.sh")" = "$repo_hidden_before" ] \
+    && ! grep -q "APPLIED" "$SPLIT_OUT"; then
+  pass "git status warning hiding a tracked edit -> REFUSED: status-incomplete, destination unchanged"
+else
+  fail "git status warning hiding a tracked edit -> REFUSED: status-incomplete (rc=$RC, stdout=$(<"$SPLIT_OUT"), stderr=$(<"$SPLIT_ERR"))"
+fi
+
+# (c) same shim + --force -> WARN on stdout and the copy is applied.
+git -C "$REPO_ROOT" reset -q --hard
+git -C "$REPO_ROOT" clean -qfd
+printf '%s\n' '#!/usr/bin/env bash' 'echo status-warn-force-deployed' > "$HERMES_SCRIPTS/fixture_diff.sh"
+write_jobs '[{"script": "fixture_diff.sh"}]'
+set +e
+PATH="$GIT_SHIM_DIR:$PATH" \
+HERMES_SCRIPTS_DIR="$HERMES_SCRIPTS" \
+HERMES_CRON_JOBS="$CRON_DIR/jobs.json" \
+REPO_SCRIPTS_DIR="$REPO" \
+  "$CHECKER" --reconcile --toward=repo --apply --force >"$SPLIT_OUT" 2>"$SPLIT_ERR"
+RC=$?
+set -e
+if [ "$RC" -eq 0 ] \
+    && grep -q "WARN: git status incomplete" "$SPLIT_OUT" \
+    && grep -q "^APPLIED: cp " "$SPLIT_OUT" \
+    && cmp -s "$REPO/fixture_diff.sh" "$HERMES_SCRIPTS/fixture_diff.sh" \
+    && grep -q 'status-warn-force-deployed' "$REPO/fixture_diff.sh"; then
+  pass "git status warning (rc 0) + --force -> WARN on stdout + APPLIED + exit 0"
+else
+  fail "git status warning (rc 0) + --force -> WARN + APPLIED (rc=$RC, stdout=$(<"$SPLIT_OUT"), stderr=$(<"$SPLIT_ERR"))"
+fi
+
+# --- post-apply rescan keeps stderr on stderr --------------------------------
+# Guard protected: the rescan's separate stdout/stderr capture in
+# check-ops-drift.sh. With the old `2>&1`, the rescan's WARN/fix lines land on
+# stdout and this test fails.
+CMP_SHIM_DIR="$TMP/cmp-shim"
+mkdir -p "$CMP_SHIM_DIR"
+REAL_CMP="$(command -v cmp)"
+cat > "$CMP_SHIM_DIR/cmp" <<EOF
+#!/usr/bin/env bash
+case "\${1:-}" in
+  -s) exit 1 ;;
+esac
+exec "$REAL_CMP" "\$@"
+EOF
+chmod +x "$CMP_SHIM_DIR/cmp"
+RESCAN_FIX="fixture_rescan.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'echo rescan-repo' > "$REPO/$RESCAN_FIX"
+printf '%s\n' '#!/usr/bin/env bash' 'echo rescan-deployed' > "$HERMES_SCRIPTS/$RESCAN_FIX"
+write_jobs "[{\"script\": \"$RESCAN_FIX\"}]"
+SPLIT_OUT="$TMP/split-stdout.log"
+SPLIT_ERR="$TMP/split-stderr.log"
+set +e
+PATH="$CMP_SHIM_DIR:$PATH" \
+HERMES_SCRIPTS_DIR="$HERMES_SCRIPTS" \
+HERMES_CRON_JOBS="$CRON_DIR/jobs.json" \
+REPO_SCRIPTS_DIR="$REPO" \
+  "$CHECKER" --reconcile --toward=deployed --apply >"$SPLIT_OUT" 2>"$SPLIT_ERR"
+RC=$?
+set -e
+if [ "$RC" -eq 3 ] \
+    && grep -q "^APPLIED: cp " "$SPLIT_OUT" \
+    && ! grep -q "WARN:" "$SPLIT_OUT" \
+    && ! grep -q "fix:" "$SPLIT_OUT" \
+    && grep -q "WARN: $RESCAN_FIX content differs" "$SPLIT_ERR" \
+    && grep -q "fix: .* --reconcile" "$SPLIT_ERR"; then
+  pass "post-apply rescan -> drift WARN + fix hints stay on stderr, stdout clean"
+else
+  fail "post-apply rescan -> drift WARN on stderr only (rc=$RC, stdout=$(<"$SPLIT_OUT"), stderr=$(<"$SPLIT_ERR"))"
 fi
 
 echo

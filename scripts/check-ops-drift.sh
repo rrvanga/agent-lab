@@ -2,11 +2,13 @@
 # Ops-script drift checker: reconcile cron-referenced scripts between the repo
 # canonical copies (scripts/) and the deployed HERMES scripts dir.
 #
-# Plain runs are read-only — safe to run at any time. Emits one line per finding:
-#   OK:     referenced script present & identical in both places
-#   ERROR:  referenced script missing from the repo or HERMES side (exit 1)
-#   WARN:   referenced script present but contents differ (exit 3)
-#   INFO:   repo-only / local-only files (informational)
+# Plain runs are read-only — safe to run at any time. Each referenced script is
+# reported once: OK (present & identical in both places), ERROR (missing from
+# the repo or HERMES side; exit 1), WARN (contents differ; exit 3), or INFO
+# (repo-only / local-only files, informational).
+# Stream contract: stdout carries only OK / INFO / PLAN / APPLIED / REFUSED /
+# WARN (--force override) / summary lines. Content-drift WARN lines and their
+# `fix:` hints go to stderr, as do all ERROR lines and refusal details.
 # Exit codes: 0 = clean; 1 = at least one hard ERROR (which masks drift); 2 =
 # jobs.json missing, unreadable, or unparseable; 3 = content drift; 64 = usage
 # error.
@@ -16,24 +18,36 @@
 # APPLIED: lines are always printed, even under --quiet.
 # `--toward=repo --apply` fails closed (exit 1, no files copied) if the git
 # worktree containing $REPO_RESOLVED is dirty or its cleanliness cannot be
-# verified; `--force` downgrades both to a WARN and continues. On a hard
-# refusal, stdout emits one `REFUSED: <cause> — see stderr` line (always
+# verified; `--force` downgrades these to a WARN and continues. Refusal causes:
+# rev-parse-failed / git-unavailable / not-a-work-tree, status-failed (git
+# status exited non-zero), status-incomplete (git status exited 0 but wrote to
+# stderr, so cleanliness is unverifiable), dirty-worktree, and validation. On a
+# hard refusal, stdout emits one `REFUSED: <cause> — see stderr` line (always
 # printed, never gated by --quiet) and stderr carries the full `ERROR: ...`.
 # The cleanliness check covers $REPO_RESOLVED only (normally scripts/), via
 # `git status --porcelain -- .`: uncommitted edits elsewhere in the repo are
 # ignored, while any untracked file inside scripts/ counts as dirty.
-# --quiet suppresses OK/INFO lines; WARN/ERROR lines are always printed.
+# --quiet suppresses OK/INFO lines; content-drift WARNs and ERROR lines are
+# still printed (on stderr), as are --force override WARNs (on stdout).
 # Deps: bash, grep, python3 (json parsing — no jq required).
 set -u
 
 TMP_DST=""
 GIT_ERR_TMP=""
+RESCAN_OUT_TMP=""
+RESCAN_ERR_TMP=""
 cleanup_tmp() {
   if [ -n "$TMP_DST" ]; then
     rm -f "$TMP_DST"
   fi
   if [ -n "$GIT_ERR_TMP" ]; then
     rm -f "$GIT_ERR_TMP"
+  fi
+  if [ -n "$RESCAN_OUT_TMP" ]; then
+    rm -f "$RESCAN_OUT_TMP"
+  fi
+  if [ -n "$RESCAN_ERR_TMP" ]; then
+    rm -f "$RESCAN_ERR_TMP"
   fi
 }
 trap cleanup_tmp EXIT
@@ -67,15 +81,23 @@ Options:
   --quiet            suppress OK/INFO output (WARN/ERROR are still printed;
                      PLAN:/APPLIED: and REFUSED: are always printed, even with --quiet)
   --force            allow --toward=repo --apply when the repo worktree is dirty
-                     or its cleanliness cannot be verified
+                     or its cleanliness cannot be verified (including a
+                     status-incomplete check: git status exited 0 but wrote a
+                     warning to stderr, so cleanliness is unverifiable)
 
 Cleanliness check scope: only $REPO_RESOLVED (normally scripts/) is checked
 (`git status --porcelain -- .`). Uncommitted edits elsewhere in the repo are
 ignored; any untracked file inside that directory counts as dirty.
 
-Stdout contract (fail-closed reconciles): on refusal, stdout prints exactly one
-short `REFUSED: <cause> — see stderr` line (never gated by --quiet); stderr
-carries the full ERROR detail.
+Refusal causes (fail-closed --toward=repo --apply):
+  rev-parse-failed | git-unavailable | not-a-work-tree | status-failed |
+  status-incomplete | dirty-worktree | validation
+
+Stdout contract: stdout carries only OK / INFO / PLAN / APPLIED / REFUSED /
+WARN (--force override) / summary lines. Content-drift WARN lines and their
+`fix:` hints go to stderr, as do all ERROR lines and refusal details. On
+refusal, stdout prints exactly one short `REFUSED: <cause> — see stderr` line
+(never gated by --quiet); stderr carries the full ERROR detail.
 
 When run from the deployed copy, set REPO_SCRIPTS_DIR=/path/to/agent-lab/scripts.
 
@@ -284,10 +306,14 @@ if [ "$RECONCILE" -eq 1 ]; then
     else
       # Capture stdout only: git warnings on stderr (rc 0) must not be mistaken
       # for dirty files. Keep stderr separate for accurate failure reporting.
-      GIT_ERR_TMP="$(mktemp)"
+      GIT_ERR_TMP="$(mktemp)" || { echo "ERROR: cannot create temp file" >&2; exit 1; }
       GIT_STATUS="$(git -C "$REPO_RESOLVED" status --porcelain -- . 2>"$GIT_ERR_TMP")"
       GIT_RC=$?
       if [ "$GIT_RC" -ne 0 ]; then
+        # Echo git's own words so the failure is diagnosable.
+        while IFS= read -r git_err_line; do
+          printf 'git: %s\n' "$git_err_line" >&2
+        done < "$GIT_ERR_TMP"
         GIT_ERR_FIRST="$(head -n 1 "$GIT_ERR_TMP")"
         GIT_DETAIL="${GIT_ERR_FIRST:-no output from git}"
         if [ "$FORCE" -eq 1 ]; then
@@ -295,6 +321,20 @@ if [ "$RECONCILE" -eq 1 ]; then
         else
           echo "ERROR: cannot verify repo worktree cleanliness (git status failed): $REPO_RESOLVED: $GIT_DETAIL" >&2
           echo "REFUSED: status-failed — see stderr"
+          exit 1
+        fi
+      elif [ -s "$GIT_ERR_TMP" ]; then
+        # rc 0 but git warned (e.g. an unreadable directory): an uncommitted
+        # change could be hidden there, so cleanliness is NOT verifiable.
+        # Fail closed; --force is the only override.
+        while IFS= read -r git_err_line; do
+          printf 'git: %s\n' "$git_err_line" >&2
+        done < "$GIT_ERR_TMP"
+        if [ "$FORCE" -eq 1 ]; then
+          echo "WARN: git status incomplete (unverifiable cleanliness) — continuing because --force"
+        else
+          echo "ERROR: cannot verify repo worktree cleanliness (git status incomplete): $REPO_RESOLVED; commit or stash first, or pass --force" >&2
+          echo "REFUSED: status-incomplete — see stderr"
           exit 1
         fi
       elif [ -n "$GIT_STATUS" ]; then
@@ -418,15 +458,23 @@ if [ "$RECONCILE" -eq 1 ]; then
     if [ "$QUIET" -eq 1 ]; then
       RESCAN_ARGS+=(--quiet)
     fi
+    # Keep the rescan's streams separate: its stdout is safe to forward to our
+    # stdout, but content-drift WARN/fix lines (stderr) must stay on stderr.
+    RESCAN_OUT_TMP="$(mktemp)" || { echo "ERROR: cannot create temp file" >&2; exit 1; }
+    RESCAN_ERR_TMP="$(mktemp)" || { echo "ERROR: cannot create temp file" >&2; exit 1; }
     if [ "${#RESCAN_ARGS[@]}" -gt 0 ]; then
-      RESCAN_OUTPUT="$("$SELF_PATH" "${RESCAN_ARGS[@]:-}" 2>&1)"
+      "$SELF_PATH" "${RESCAN_ARGS[@]:-}" >"$RESCAN_OUT_TMP" 2>"$RESCAN_ERR_TMP"
     else
-      RESCAN_OUTPUT="$("$SELF_PATH" 2>&1)"
+      "$SELF_PATH" >"$RESCAN_OUT_TMP" 2>"$RESCAN_ERR_TMP"
     fi
     RESCAN_RC=$?
     if [ "$RESCAN_RC" -ne 0 ]; then
-      printf '%s\n' "$RESCAN_OUTPUT"
+      cat "$RESCAN_OUT_TMP"
+      cat "$RESCAN_ERR_TMP" >&2
     fi
+    rm -f "$RESCAN_OUT_TMP" "$RESCAN_ERR_TMP"
+    RESCAN_OUT_TMP=""
+    RESCAN_ERR_TMP=""
     exit "$RESCAN_RC"
   fi
   exit 0
