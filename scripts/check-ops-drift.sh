@@ -27,9 +27,13 @@
 set -u
 
 TMP_DST=""
+GIT_ERR_TMP=""
 cleanup_tmp() {
   if [ -n "$TMP_DST" ]; then
     rm -f "$TMP_DST"
+  fi
+  if [ -n "$GIT_ERR_TMP" ]; then
+    rm -f "$GIT_ERR_TMP"
   fi
 }
 trap cleanup_tmp EXIT
@@ -203,9 +207,9 @@ if [ "${#CRON_SCRIPTS[@]}" -gt 0 ]; then
         echo "ERROR: cannot compare $REPO_FILE and $HERMES_FILE (cmp exit $CMP_RC)" >&2
         RC=1
       else
-        echo "WARN: $S content differs (one side edited; reconcile via repo then re-deploy)"
-        echo "      fix: $SELF_PATH --reconcile --toward=repo --apply     # deployed copy -> repo"
-        echo "      fix: $SELF_PATH --reconcile --toward=deployed --apply # repo -> deployed"
+        echo "WARN: $S content differs (one side edited; reconcile via repo then re-deploy)" >&2
+        echo "      fix: $SELF_PATH --reconcile --toward=repo --apply     # deployed copy -> repo" >&2
+        echo "      fix: $SELF_PATH --reconcile --toward=deployed --apply # repo -> deployed" >&2
         DRIFT_FILES+=("$S")
         DRIFT_COUNT=$((DRIFT_COUNT + 1))
       fi
@@ -278,10 +282,13 @@ if [ "$RECONCILE" -eq 1 ]; then
         exit 1
       fi
     else
-      GIT_STATUS="$(git -C "$REPO_RESOLVED" status --porcelain -- . 2>&1)"
+      # Capture stdout only: git warnings on stderr (rc 0) must not be mistaken
+      # for dirty files. Keep stderr separate for accurate failure reporting.
+      GIT_ERR_TMP="$(mktemp)"
+      GIT_STATUS="$(git -C "$REPO_RESOLVED" status --porcelain -- . 2>"$GIT_ERR_TMP")"
       GIT_RC=$?
       if [ "$GIT_RC" -ne 0 ]; then
-        GIT_ERR_FIRST="${GIT_STATUS%%$'\n'*}"
+        GIT_ERR_FIRST="$(head -n 1 "$GIT_ERR_TMP")"
         GIT_DETAIL="${GIT_ERR_FIRST:-no output from git}"
         if [ "$FORCE" -eq 1 ]; then
           echo "WARN: cannot verify repo worktree cleanliness (git status failed): $REPO_RESOLVED: $GIT_DETAIL (continuing because --force was given)" >&2
@@ -303,11 +310,11 @@ if [ "$RECONCILE" -eq 1 ]; then
             if [ "$DIRTY_SHOWN" -ge 10 ]; then
               break
             fi
-            echo "       $line"
+            echo "       $line" >&2
             DIRTY_SHOWN=$((DIRTY_SHOWN + 1))
           done
           if [ "${#DIRTY_LINES[@]}" -gt 10 ]; then
-            echo "       ... $((${#DIRTY_LINES[@]} - 10)) more"
+            echo "       ... $((${#DIRTY_LINES[@]} - 10)) more" >&2
           fi
           echo "ERROR: repo worktree is dirty: $REPO_RESOLVED; commit or stash first, or pass --force" >&2
           echo "REFUSED: dirty-worktree — see stderr"
@@ -384,7 +391,18 @@ if [ "$RECONCILE" -eq 1 ]; then
     fi
     if [ "$APPLY" -eq 1 ]; then
       TMP_DST="$DST.tmp.$$"
-      if ! cp -p "$SRC" "$TMP_DST" || ! mv -f "$TMP_DST" "$DST"; then
+      if ! cp -p "$SRC" "$TMP_DST"; then
+        rm -f "$TMP_DST"
+        echo "ERROR: failed to copy $SRC -> $DST" >&2
+        exit 1
+      fi
+      # cp -p carries the source mode; keep the live destination's mode instead.
+      if [ -e "$DST" ] && ! chmod --reference="$DST" "$TMP_DST"; then
+        rm -f "$TMP_DST"
+        echo "ERROR: cannot preserve destination mode for $DST; refusing copy $SRC -> $DST" >&2
+        exit 1
+      fi
+      if ! mv -f "$TMP_DST" "$DST"; then
         rm -f "$TMP_DST"
         echo "ERROR: failed to copy $SRC -> $DST" >&2
         exit 1

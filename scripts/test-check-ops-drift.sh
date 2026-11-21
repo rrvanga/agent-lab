@@ -48,6 +48,20 @@ capture() {
   set -e
 }
 
+# Like capture, but keeps stdout and stderr in separate files so tests can
+# assert the stdout/stderr contract. SPLIT_OUT/SPLIT_ERR hold the file paths.
+capture_split() {
+  SPLIT_OUT="$TMP/split-stdout.log"
+  SPLIT_ERR="$TMP/split-stderr.log"
+  set +e
+  HERMES_SCRIPTS_DIR="$HERMES_SCRIPTS" \
+  HERMES_CRON_JOBS="$CRON_DIR/jobs.json" \
+  REPO_SCRIPTS_DIR="$REPO" \
+    "$CHECKER" "$@" >"$SPLIT_OUT" 2>"$SPLIT_ERR"
+  RC=$?
+  set -e
+}
+
 # --- scenario A: everything matches ----------------------------------------
 write_jobs '[{"script": "fixture_ok.sh"}]'
 capture
@@ -467,6 +481,155 @@ else
   fail "directory at repo path (dry-run) -> exit 1, no APPLIED:, dir preserved (rc=$RC, dir=$([ -d "$REPO/$DIRDEST_DRY_FIX" ] && echo yes || echo no), litter=$DIRDEST_DRY_TMP_LITTER, out=$OUT)"
 fi
 rm -rf "$REPO/$DIRDEST_DRY_FIX"
+
+# --- hardening: stdout/stderr split, destination mode, git-status failure ----
+
+# --- content-drift WARN goes to stderr, never stdout -------------------------
+printf '%s\n' '#!/usr/bin/env bash' 'echo warn-split-repo' > "$REPO/fixture_diff.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'echo warn-split-deployed' > "$HERMES_SCRIPTS/fixture_diff.sh"
+write_jobs '[{"script": "fixture_diff.sh"}]'
+capture_split
+if [ "$RC" -eq 3 ] && ! grep -q "WARN:" "$SPLIT_OUT" && ! grep -q "fix:" "$SPLIT_OUT" \
+    && grep -q "WARN: fixture_diff.sh content differs" "$SPLIT_ERR" \
+    && grep -q "fix: .* --reconcile" "$SPLIT_ERR"; then
+  pass "content-drift WARN + fix hints on stderr, stdout clean"
+else
+  fail "content-drift WARN + fix hints on stderr, stdout clean (rc=$RC, stdout=$(<"$SPLIT_OUT"), stderr=$(<"$SPLIT_ERR"))"
+fi
+
+# --- mode preservation: toward=repo keeps the repo file's 0755 ---------------
+MODE_FIX="fixture_mode.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'echo mode-repo' > "$REPO/$MODE_FIX"
+printf '%s\n' '#!/usr/bin/env bash' 'echo mode-deployed' > "$HERMES_SCRIPTS/$MODE_FIX"
+chmod 0755 "$REPO/$MODE_FIX"
+chmod 0644 "$HERMES_SCRIPTS/$MODE_FIX"
+write_jobs "[{\"script\": \"$MODE_FIX\"}]"
+git -C "$REPO_ROOT" add -A
+git_commit mode-baseline
+capture_split --reconcile --toward=repo --apply
+if [ "$RC" -eq 0 ] && cmp -s "$REPO/$MODE_FIX" "$HERMES_SCRIPTS/$MODE_FIX" \
+    && grep -q 'mode-deployed' "$REPO/$MODE_FIX" \
+    && [ "$(stat -c '%a' "$REPO/$MODE_FIX")" = "755" ] \
+    && [ "$(stat -c '%a' "$HERMES_SCRIPTS/$MODE_FIX")" = "644" ]; then
+  pass "toward=repo apply -> content copied, repo keeps 0755, deployed stays 0644"
+else
+  fail "toward=repo apply -> content copied, repo keeps 0755, deployed stays 0644 (rc=$RC, repo-mode=$(stat -c '%a' "$REPO/$MODE_FIX"), deployed-mode=$(stat -c '%a' "$HERMES_SCRIPTS/$MODE_FIX"), out=$(<"$SPLIT_OUT"), err=$(<"$SPLIT_ERR"))"
+fi
+
+# --- mode preservation: toward=deployed keeps the deployed file's 0644 -------
+printf '%s\n' '#!/usr/bin/env bash' 'echo mode-repo-2' > "$REPO/$MODE_FIX"
+chmod 0755 "$REPO/$MODE_FIX"
+chmod 0644 "$HERMES_SCRIPTS/$MODE_FIX"
+capture_split --reconcile --toward=deployed --apply
+if [ "$RC" -eq 0 ] && cmp -s "$REPO/$MODE_FIX" "$HERMES_SCRIPTS/$MODE_FIX" \
+    && grep -q 'mode-repo-2' "$HERMES_SCRIPTS/$MODE_FIX" \
+    && [ "$(stat -c '%a' "$HERMES_SCRIPTS/$MODE_FIX")" = "644" ] \
+    && [ "$(stat -c '%a' "$REPO/$MODE_FIX")" = "755" ]; then
+  pass "toward=deployed apply -> content copied, deployed stays 0644 (not 0755)"
+else
+  fail "toward=deployed apply -> content copied, deployed stays 0644 (rc=$RC, deployed-mode=$(stat -c '%a' "$HERMES_SCRIPTS/$MODE_FIX"), out=$(<"$SPLIT_OUT"), err=$(<"$SPLIT_ERR"))"
+fi
+
+# --- dirty-worktree refusal: stdout is exactly one REFUSED line --------------
+# --quiet isolates the refusal line from the pre-reconcile INFO listing; the
+# REFUSED line itself must never be gated by --quiet.
+printf '%s\n' '#!/usr/bin/env bash' 'echo split-repo' > "$REPO/fixture_diff.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'echo split-deployed' > "$HERMES_SCRIPTS/fixture_diff.sh"
+write_jobs '[{"script": "fixture_diff.sh"}]'
+git -C "$REPO_ROOT" add -A
+git_commit split-baseline
+for i in {1..12}; do
+  printf 'dirty\n' > "$REPO/untracked_split_$i.txt"
+done
+repo_split_before="$(<"$REPO/fixture_diff.sh")"
+capture_split --quiet --reconcile --toward=repo --apply
+if [ "$RC" -eq 1 ] \
+    && [ "$(<"$SPLIT_OUT")" = "REFUSED: dirty-worktree — see stderr" ] \
+    && grep -q "untracked_split_1.txt" "$SPLIT_ERR" \
+    && grep -q "\.\.\. 2 more" "$SPLIT_ERR" \
+    && grep -q "ERROR: repo worktree is dirty" "$SPLIT_ERR" \
+    && [ "$(<"$REPO/fixture_diff.sh")" = "$repo_split_before" ]; then
+  pass "dirty-worktree refusal -> stdout exactly one REFUSED line, listing + '2 more' on stderr"
+else
+  fail "dirty-worktree refusal -> stdout exactly one REFUSED line (rc=$RC, stdout=$(<"$SPLIT_OUT"), stderr=$(<"$SPLIT_ERR"))"
+fi
+rm -f "$REPO"/untracked_split_*.txt
+
+# --- git status failure -> ERROR (unverifiable), not a dirty-worktree claim --
+# PATH shim: real git for everything except `git -C <dir> status`, which fails.
+GIT_SHIM_DIR="$TMP/git-shim"
+mkdir -p "$GIT_SHIM_DIR"
+REAL_GIT="$(command -v git)"
+cat > "$GIT_SHIM_DIR/git" <<EOF
+#!/usr/bin/env bash
+if [ "\${1:-}" = "-C" ] && [ "\${3:-}" = "status" ]; then
+  echo "fatal: simulated git status failure" >&2
+  exit 128
+fi
+exec "$REAL_GIT" "\$@"
+EOF
+chmod +x "$GIT_SHIM_DIR/git"
+printf '%s\n' '#!/usr/bin/env bash' 'echo status-fail-repo' > "$REPO/fixture_diff.sh"
+git -C "$REPO_ROOT" add -A
+git_commit status-fail-baseline
+printf '%s\n' '#!/usr/bin/env bash' 'echo status-fail-deployed' > "$HERMES_SCRIPTS/fixture_diff.sh"
+write_jobs '[{"script": "fixture_diff.sh"}]'
+repo_status_before="$(<"$REPO/fixture_diff.sh")"
+SPLIT_OUT="$TMP/split-stdout.log"
+SPLIT_ERR="$TMP/split-stderr.log"
+set +e
+PATH="$GIT_SHIM_DIR:$PATH" \
+HERMES_SCRIPTS_DIR="$HERMES_SCRIPTS" \
+HERMES_CRON_JOBS="$CRON_DIR/jobs.json" \
+REPO_SCRIPTS_DIR="$REPO" \
+  "$CHECKER" --quiet --reconcile --toward=repo --apply >"$SPLIT_OUT" 2>"$SPLIT_ERR"
+RC=$?
+set -e
+if [ "$RC" -eq 1 ] \
+    && grep -q "ERROR: cannot verify repo worktree cleanliness (git status failed)" "$SPLIT_ERR" \
+    && grep -q "simulated git status failure" "$SPLIT_ERR" \
+    && [ "$(<"$SPLIT_OUT")" = "REFUSED: status-failed — see stderr" ] \
+    && ! grep -q "REFUSED: dirty-worktree" "$SPLIT_OUT" "$SPLIT_ERR" \
+    && ! grep -q "repo worktree is dirty" "$SPLIT_ERR" \
+    && [ "$(<"$REPO/fixture_diff.sh")" = "$repo_status_before" ]; then
+  pass "git status failure -> exit 1 + ERROR cannot verify + REFUSED: status-failed, no dirty claim"
+else
+  fail "git status failure -> exit 1 + ERROR cannot verify (rc=$RC, stdout=$(<"$SPLIT_OUT"), stderr=$(<"$SPLIT_ERR"))"
+fi
+
+# --- git status warning with rc 0 must NOT be reported as a dirty file -------
+cat > "$GIT_SHIM_DIR/git" <<EOF
+#!/usr/bin/env bash
+if [ "\${1:-}" = "-C" ] && [ "\${3:-}" = "status" ]; then
+  echo "warning: could not open directory 'scripts/lost+found': Permission denied" >&2
+  exit 0
+fi
+exec "$REAL_GIT" "\$@"
+EOF
+printf '%s\n' '#!/usr/bin/env bash' 'echo status-warn-repo' > "$REPO/fixture_diff.sh"
+git -C "$REPO_ROOT" add -A
+git_commit status-warn-baseline
+printf '%s\n' '#!/usr/bin/env bash' 'echo status-warn-deployed' > "$HERMES_SCRIPTS/fixture_diff.sh"
+write_jobs '[{"script": "fixture_diff.sh"}]'
+set +e
+PATH="$GIT_SHIM_DIR:$PATH" \
+HERMES_SCRIPTS_DIR="$HERMES_SCRIPTS" \
+HERMES_CRON_JOBS="$CRON_DIR/jobs.json" \
+REPO_SCRIPTS_DIR="$REPO" \
+  "$CHECKER" --quiet --reconcile --toward=repo --apply >"$SPLIT_OUT" 2>"$SPLIT_ERR"
+RC=$?
+set -e
+if [ "$RC" -eq 0 ] \
+    && grep -q "^APPLIED: cp " "$SPLIT_OUT" \
+    && ! grep -q "REFUSED" "$SPLIT_OUT" \
+    && ! grep -q "repo worktree is dirty" "$SPLIT_ERR" \
+    && ! grep -q "could not open directory" "$SPLIT_OUT" \
+    && cmp -s "$REPO/fixture_diff.sh" "$HERMES_SCRIPTS/fixture_diff.sh" \
+    && grep -q 'status-warn-deployed' "$REPO/fixture_diff.sh"; then
+  pass "git status warning (rc 0) -> not dirty, apply proceeds, warning not listed as a file"
+else
+  fail "git status warning (rc 0) -> not dirty, apply proceeds (rc=$RC, stdout=$(<"$SPLIT_OUT"), stderr=$(<"$SPLIT_ERR"))"
+fi
 
 echo
 echo "$PASSED passed, $FAILURES failed"
