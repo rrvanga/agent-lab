@@ -170,12 +170,15 @@ else
 fi
 
 # --- --force still applies on an unverifiable worktree -----------------------
-capture --reconcile --toward=repo --apply --force
-if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q "continuing because --force was given" \
+# Stream contract: the override WARN goes to STDOUT, never stderr.
+capture_split --reconcile --toward=repo --apply --force
+if [ "$RC" -eq 0 ] && grep -q "continuing because --force was given" "$SPLIT_OUT" \
+    && ! grep -q "continuing because --force was given" "$SPLIT_ERR" \
+    && ! grep -qE '^WARN.*force' "$SPLIT_ERR" \
     && cmp -s "$REPO/fixture_diff.sh" "$HERMES_SCRIPTS/fixture_diff.sh"; then
-  pass "non-git repo apply --force -> warning + copy + exit 0"
+  pass "non-git repo apply --force -> WARN on stdout (not stderr) + copy + exit 0"
 else
-  fail "non-git repo apply --force -> warning + copy + exit 0 (rc=$RC, out=$OUT)"
+  fail "non-git repo apply --force -> WARN on stdout (not stderr) + copy + exit 0 (rc=$RC, stdout=$(<"$SPLIT_OUT"), stderr=$(<"$SPLIT_ERR"))"
 fi
 
 # Scenario K now runs after a clean git init so the cleanliness check passes.
@@ -303,12 +306,15 @@ else
 fi
 
 # --- scenario C: --force overrides the refusal and applies the copy ----------
-capture --reconcile --toward=repo --apply --force
-if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q "continuing because --force was given" \
+# Stream contract: the override WARN goes to STDOUT, never stderr.
+capture_split --reconcile --toward=repo --apply --force
+if [ "$RC" -eq 0 ] && grep -q "continuing because --force was given" "$SPLIT_OUT" \
+    && ! grep -q "continuing because --force was given" "$SPLIT_ERR" \
+    && ! grep -qE '^WARN.*force' "$SPLIT_ERR" \
     && cmp -s "$REPO/fixture_diff.sh" "$HERMES_SCRIPTS/fixture_diff.sh"; then
-  pass "--force on dirty worktree -> exit 0 + repo file equals deployed"
+  pass "--force on dirty worktree -> WARN on stdout (not stderr) + exit 0 + repo file equals deployed"
 else
-  fail "--force on dirty worktree -> exit 0 + repo file equals deployed (rc=$RC, out=$OUT)"
+  fail "--force on dirty worktree -> WARN on stdout (not stderr) + exit 0 + repo file equals deployed (rc=$RC, stdout=$(<"$SPLIT_OUT"), stderr=$(<"$SPLIT_ERR"))"
 fi
 
 # --- scenario D: --force is only valid with --reconcile --apply --toward=repo -
@@ -744,12 +750,13 @@ RC=$?
 set -e
 if [ "$RC" -eq 0 ] \
     && grep -q "WARN: git status incomplete" "$SPLIT_OUT" \
+    && ! grep -q "WARN.*force" "$SPLIT_ERR" \
     && grep -q "^APPLIED: cp " "$SPLIT_OUT" \
     && cmp -s "$REPO/fixture_diff.sh" "$HERMES_SCRIPTS/fixture_diff.sh" \
     && grep -q 'status-warn-force-deployed' "$REPO/fixture_diff.sh"; then
-  pass "git status warning (rc 0) + --force -> WARN on stdout + APPLIED + exit 0"
+  pass "git status warning (rc 0) + --force -> WARN on stdout (not stderr) + APPLIED + exit 0"
 else
-  fail "git status warning (rc 0) + --force -> WARN + APPLIED (rc=$RC, stdout=$(<"$SPLIT_OUT"), stderr=$(<"$SPLIT_ERR"))"
+  fail "git status warning (rc 0) + --force -> WARN on stdout (not stderr) + APPLIED (rc=$RC, stdout=$(<"$SPLIT_OUT"), stderr=$(<"$SPLIT_ERR"))"
 fi
 
 # --- post-apply rescan keeps stderr on stderr --------------------------------
@@ -791,6 +798,129 @@ if [ "$RC" -eq 3 ] \
 else
   fail "post-apply rescan -> drift WARN on stderr only (rc=$RC, stdout=$(<"$SPLIT_OUT"), stderr=$(<"$SPLIT_ERR"))"
 fi
+
+# --- MOA review-gate regressions --------------------------------------------
+# Req8 (defect 1): a `rev-parse` shim writing a benign warning to stderr,
+# exiting 0, and printing `true` on stdout must NOT trip the cleanliness gate.
+# Req9: one `--force` test per refusal cause -> override WARN on STDOUT,
+# no WARN line on stderr.
+MOA_FIX="fixture_moa.sh"
+MOA_SHIM_DIR="$TMP/moa-git-shim"
+mkdir -p "$MOA_SHIM_DIR"
+MOA_OUT="$TMP/moa-stdout.log"
+MOA_ERR="$TMP/moa-stderr.log"
+
+moa_repo_reset() {
+  git -C "$REPO_ROOT" reset -q --hard
+  git -C "$REPO_ROOT" clean -qfd
+}
+
+# Clean committed repo side + drifted deployed side + jobs referencing only MOA_FIX.
+moa_setup_drift() {
+  moa_repo_reset
+  printf '%s\n' '#!/usr/bin/env bash' 'echo moa-repo' > "$REPO/$MOA_FIX"
+  git -C "$REPO_ROOT" add -A
+  git_commit moa-baseline >/dev/null 2>&1 || true
+  moa_repo_reset
+  printf '%s\n' '#!/usr/bin/env bash' 'echo moa-deployed' > "$HERMES_SCRIPTS/$MOA_FIX"
+  write_jobs "[{\"script\": \"$MOA_FIX\"}]"
+}
+
+# Run checker with MOA_SHIM_DIR prepended to PATH; split streams; sets RC.
+moa_run_shim() {
+  set +e
+  PATH="$MOA_SHIM_DIR:$PATH" \
+  HERMES_SCRIPTS_DIR="$HERMES_SCRIPTS" \
+  HERMES_CRON_JOBS="$CRON_DIR/jobs.json" \
+  REPO_SCRIPTS_DIR="$REPO" \
+    "$CHECKER" "$@" >"$MOA_OUT" 2>"$MOA_ERR"
+  RC=$?
+  set -e
+}
+
+# --- Req8: benign rev-parse stderr warning (rc 0, stdout true) -> no gate ---
+moa_setup_drift
+cat > "$MOA_SHIM_DIR/git" <<EOF
+#!/usr/bin/env bash
+if [ "\${1:-}" = "-C" ] && [ "\${3:-}" = "rev-parse" ]; then
+  echo "warning: simulated benign git warning on rev-parse" >&2
+  echo "true"
+  exit 0
+fi
+exec "$REAL_GIT" "\$@"
+EOF
+chmod +x "$MOA_SHIM_DIR/git"
+moa_run_shim --quiet --reconcile --toward=repo --apply
+if [ "$RC" -eq 0 ] \
+    && ! grep -q "REFUSED" "$MOA_OUT" \
+    && ! grep -q "WARN" "$MOA_OUT" \
+    && ! grep -qE '^WARN.*force' "$MOA_ERR" \
+    && grep -q "^APPLIED: cp " "$MOA_OUT" \
+    && cmp -s "$REPO/$MOA_FIX" "$HERMES_SCRIPTS/$MOA_FIX"; then
+  pass "rev-parse stderr warning (rc 0, stdout true) -> no refusal, no WARN, apply proceeds"
+else
+  fail "rev-parse stderr warning (rc 0, stdout true) -> no refusal, no WARN, apply proceeds (rc=$RC, stdout=$(<"$MOA_OUT"), stderr=$(<"$MOA_ERR"))"
+fi
+
+# --- Req9a: rev-parse-failed + --force -> override WARN stdout, no WARN stderr
+moa_setup_drift
+cat > "$MOA_SHIM_DIR/git" <<EOF
+#!/usr/bin/env bash
+if [ "\${1:-}" = "-C" ] && [ "\${3:-}" = "rev-parse" ]; then
+  echo "fatal: simulated rev-parse failure" >&2
+  exit 128
+fi
+exec "$REAL_GIT" "\$@"
+EOF
+chmod +x "$MOA_SHIM_DIR/git"
+moa_run_shim --quiet --reconcile --toward=repo --apply --force
+if [ "$RC" -eq 0 ] \
+    && grep -qE '^WARN.*force' "$MOA_OUT" \
+    && ! grep -qE '^WARN.*force' "$MOA_ERR" \
+    && ! grep -q 'WARN.*force' "$MOA_ERR" \
+    && grep -q "^APPLIED: cp " "$MOA_OUT"; then
+  pass "rev-parse-failed + --force -> override WARN on stdout (not stderr) + applied"
+else
+  fail "rev-parse-failed + --force -> override WARN on stdout (not stderr) + applied (rc=$RC, stdout=$(<"$MOA_OUT"), stderr=$(<"$MOA_ERR"))"
+fi
+
+# --- Req9b: status-failed + --force -> override WARN stdout, no WARN stderr --
+moa_setup_drift
+cat > "$MOA_SHIM_DIR/git" <<EOF
+#!/usr/bin/env bash
+if [ "\${1:-}" = "-C" ] && [ "\${3:-}" = "status" ]; then
+  echo "fatal: simulated git status failure" >&2
+  exit 128
+fi
+exec "$REAL_GIT" "\$@"
+EOF
+chmod +x "$MOA_SHIM_DIR/git"
+moa_run_shim --quiet --reconcile --toward=repo --apply --force
+if [ "$RC" -eq 0 ] \
+    && grep -qE '^WARN.*force' "$MOA_OUT" \
+    && ! grep -qE '^WARN.*force' "$MOA_ERR" \
+    && ! grep -q 'WARN.*force' "$MOA_ERR" \
+    && grep -q "^APPLIED: cp " "$MOA_OUT"; then
+  pass "status-failed + --force -> override WARN on stdout (not stderr) + applied"
+else
+  fail "status-failed + --force -> override WARN on stdout (not stderr) + applied (rc=$RC, stdout=$(<"$MOA_OUT"), stderr=$(<"$MOA_ERR"))"
+fi
+
+# --- Req9c: dirty-worktree + --force -> override WARN stdout, no WARN stderr -
+moa_setup_drift
+rm -f "$MOA_SHIM_DIR/git"
+printf 'dirty\n' > "$REPO/moa_dirty_marker.txt"
+moa_run_shim --quiet --reconcile --toward=repo --apply --force
+if [ "$RC" -eq 0 ] \
+    && grep -qE '^WARN.*force' "$MOA_OUT" \
+    && ! grep -qE '^WARN.*force' "$MOA_ERR" \
+    && ! grep -q 'WARN.*force' "$MOA_ERR" \
+    && grep -q "^APPLIED: cp " "$MOA_OUT"; then
+  pass "dirty-worktree + --force -> override WARN on stdout (not stderr) + applied"
+else
+  fail "dirty-worktree + --force -> override WARN on stdout (not stderr) + applied (rc=$RC, stdout=$(<"$MOA_OUT"), stderr=$(<"$MOA_ERR"))"
+fi
+rm -f "$REPO/moa_dirty_marker.txt"
 
 echo
 echo "$PASSED passed, $FAILURES failed"

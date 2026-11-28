@@ -7,7 +7,7 @@
 # the repo or HERMES side; exit 1), WARN (contents differ; exit 3), or INFO
 # (repo-only / local-only files, informational).
 # Stream contract: stdout carries only OK / INFO / PLAN / APPLIED / REFUSED /
-# WARN (--force override) / summary lines. Content-drift WARN lines and their
+# WARN (--force override) lines. Content-drift WARN lines and their
 # `fix:` hints go to stderr, as do all ERROR lines and refusal details.
 # Exit codes: 0 = clean; 1 = at least one hard ERROR (which masks drift); 2 =
 # jobs.json missing, unreadable, or unparseable; 3 = content drift; 64 = usage
@@ -29,7 +29,7 @@
 # ignored, while any untracked file inside scripts/ counts as dirty.
 # --quiet suppresses OK/INFO lines; content-drift WARNs and ERROR lines are
 # still printed (on stderr), as are --force override WARNs (on stdout).
-# Deps: bash, grep, python3 (json parsing — no jq required).
+# Deps: bash, coreutils, grep, python3 (json parsing — no jq required).
 set -u
 
 TMP_DST=""
@@ -94,7 +94,7 @@ Refusal causes (fail-closed --toward=repo --apply):
   status-incomplete | dirty-worktree | validation
 
 Stdout contract: stdout carries only OK / INFO / PLAN / APPLIED / REFUSED /
-WARN (--force override) / summary lines. Content-drift WARN lines and their
+WARN (--force override) lines. Content-drift WARN lines and their
 `fix:` hints go to stderr, as do all ERROR lines and refusal details. On
 refusal, stdout prints exactly one short `REFUSED: <cause> — see stderr` line
 (never gated by --quiet); stderr carries the full ERROR detail.
@@ -276,29 +276,41 @@ if [ "$RECONCILE" -eq 1 ]; then
     exit 0
   fi
   if [ "$TOWARD" = "repo" ] && [ "$APPLY" -eq 1 ]; then
-    GIT_CHECK="$(git -C "$REPO_RESOLVED" rev-parse --is-inside-work-tree 2>&1)"
+    # Git-probe temp, created once up front and reused for the later `git
+    # status` probe (2>"$GIT_ERR_TMP" truncates it); removed by the EXIT trap.
+    GIT_ERR_TMP="$(mktemp)" || { echo "ERROR: cannot create temp file" >&2; exit 1; }
+    # Capture stdout only: a benign warning on stderr with rc 0 must not be
+    # mistaken for part of the answer. Cause is decided from rc + stdout alone;
+    # stderr is kept separate for detail and echoed as `git: <line>`.
+    GIT_CHECK="$(git -C "$REPO_RESOLVED" rev-parse --is-inside-work-tree 2>"$GIT_ERR_TMP")"
     GIT_RC=$?
-    GIT_ERR_FIRST="${GIT_CHECK%%$'\n'*}"
+    GIT_ERR_FIRST="$(head -n 1 "$GIT_ERR_TMP")"
+    GIT_ERR_ALL="$(<"$GIT_ERR_TMP")"
+    # Echo git's own words so the failure is diagnosable.
+    while IFS= read -r git_err_line; do
+      printf 'git: %s\n' "$git_err_line" >&2
+    done < "$GIT_ERR_TMP"
     if [ "$GIT_RC" -ne 0 ] || [ "$GIT_CHECK" != "true" ]; then
       if [ "$GIT_RC" -eq 127 ]; then
-        GIT_CAUSE="git unavailable"
+        GIT_CAUSE="git-unavailable"
         GIT_DETAIL="${GIT_ERR_FIRST:-no output from git}"
-      elif [ "$GIT_RC" -eq 0 ] || [[ "$GIT_ERR_FIRST" == *"not a git repository"* ]]; then
+        REFUSED_CAUSE="git-unavailable"
+      elif [ "$GIT_RC" -eq 0 ]; then
         GIT_CAUSE="not a git work tree"
         GIT_DETAIL="${GIT_ERR_FIRST:-git reported not a work tree}"
+        REFUSED_CAUSE="not-a-work-tree"
+      elif [[ "$GIT_ERR_ALL" == *"not a git repository"* ]]; then
+        GIT_CAUSE="not a git work tree"
+        GIT_DETAIL="${GIT_ERR_FIRST:-git reported not a work tree}"
+        REFUSED_CAUSE="not-a-work-tree"
       else
         GIT_CAUSE="git rev-parse failed"
         GIT_DETAIL="${GIT_ERR_FIRST:-no output from git}"
+        REFUSED_CAUSE="rev-parse-failed"
       fi
       if [ "$FORCE" -eq 1 ]; then
-        echo "WARN: cannot verify repo worktree cleanliness ($GIT_CAUSE): $REPO_RESOLVED: $GIT_DETAIL (continuing because --force was given)" >&2
+        echo "WARN: cannot verify repo worktree cleanliness ($GIT_CAUSE): $REPO_RESOLVED: $GIT_DETAIL (continuing because --force was given)"
       else
-        REFUSED_CAUSE="rev-parse-failed"
-        if [ "$GIT_RC" -eq 127 ]; then
-          REFUSED_CAUSE="git-unavailable"
-        elif [ "$GIT_RC" -eq 0 ] || [[ "$GIT_ERR_FIRST" == *"not a git repository"* ]]; then
-          REFUSED_CAUSE="not-a-work-tree"
-        fi
         echo "ERROR: cannot verify repo worktree cleanliness ($GIT_CAUSE): $REPO_RESOLVED: $GIT_DETAIL" >&2
         echo "REFUSED: $REFUSED_CAUSE — see stderr"
         exit 1
@@ -306,7 +318,6 @@ if [ "$RECONCILE" -eq 1 ]; then
     else
       # Capture stdout only: git warnings on stderr (rc 0) must not be mistaken
       # for dirty files. Keep stderr separate for accurate failure reporting.
-      GIT_ERR_TMP="$(mktemp)" || { echo "ERROR: cannot create temp file" >&2; exit 1; }
       GIT_STATUS="$(git -C "$REPO_RESOLVED" status --porcelain -- . 2>"$GIT_ERR_TMP")"
       GIT_RC=$?
       if [ "$GIT_RC" -ne 0 ]; then
@@ -317,7 +328,7 @@ if [ "$RECONCILE" -eq 1 ]; then
         GIT_ERR_FIRST="$(head -n 1 "$GIT_ERR_TMP")"
         GIT_DETAIL="${GIT_ERR_FIRST:-no output from git}"
         if [ "$FORCE" -eq 1 ]; then
-          echo "WARN: cannot verify repo worktree cleanliness (git status failed): $REPO_RESOLVED: $GIT_DETAIL (continuing because --force was given)" >&2
+          echo "WARN: cannot verify repo worktree cleanliness (git status failed): $REPO_RESOLVED: $GIT_DETAIL (continuing because --force was given)"
         else
           echo "ERROR: cannot verify repo worktree cleanliness (git status failed): $REPO_RESOLVED: $GIT_DETAIL" >&2
           echo "REFUSED: status-failed — see stderr"
@@ -339,7 +350,7 @@ if [ "$RECONCILE" -eq 1 ]; then
         fi
       elif [ -n "$GIT_STATUS" ]; then
         if [ "$FORCE" -eq 1 ]; then
-          echo "WARN: repo worktree is dirty: $REPO_RESOLVED (continuing because --force was given)" >&2
+          echo "WARN: repo worktree is dirty: $REPO_RESOLVED (continuing because --force was given)"
         else
           DIRTY_LINES=()
           while IFS= read -r line; do
@@ -405,6 +416,11 @@ if [ "$RECONCILE" -eq 1 ]; then
       echo "REFUSED: validation — see stderr"
       exit 1
     fi
+    # Pre-create the post-apply rescan capture files before any write so a
+    # mktemp failure cannot strand a half-applied state reported as failure;
+    # removed by rm -f below and by the EXIT trap.
+    RESCAN_OUT_TMP="$(mktemp)" || { echo "ERROR: cannot create temp file" >&2; exit 1; }
+    RESCAN_ERR_TMP="$(mktemp)" || { echo "ERROR: cannot create temp file" >&2; exit 1; }
   fi
 
   for S in "${DRIFT_FILES[@]:-}"; do
@@ -430,7 +446,9 @@ if [ "$RECONCILE" -eq 1 ]; then
       exit 1
     fi
     if [ "$APPLY" -eq 1 ]; then
-      TMP_DST="$DST.tmp.$$"
+      # mktemp in the destination's own directory: no symlink pre-planting, no
+      # cross-filesystem rename; mv -f is an atomic rename within one fs.
+      TMP_DST="$(mktemp "$DST.XXXXXX")" || { echo "ERROR: cannot create temp file next to $DST" >&2; exit 1; }
       if ! cp -p "$SRC" "$TMP_DST"; then
         rm -f "$TMP_DST"
         echo "ERROR: failed to copy $SRC -> $DST" >&2
@@ -460,8 +478,7 @@ if [ "$RECONCILE" -eq 1 ]; then
     fi
     # Keep the rescan's streams separate: its stdout is safe to forward to our
     # stdout, but content-drift WARN/fix lines (stderr) must stay on stderr.
-    RESCAN_OUT_TMP="$(mktemp)" || { echo "ERROR: cannot create temp file" >&2; exit 1; }
-    RESCAN_ERR_TMP="$(mktemp)" || { echo "ERROR: cannot create temp file" >&2; exit 1; }
+    # RESCAN_OUT_TMP/RESCAN_ERR_TMP were pre-created in the validation pre-pass.
     if [ "${#RESCAN_ARGS[@]}" -gt 0 ]; then
       "$SELF_PATH" "${RESCAN_ARGS[@]:-}" >"$RESCAN_OUT_TMP" 2>"$RESCAN_ERR_TMP"
     else
