@@ -29,7 +29,7 @@
 # ignored, while any untracked file inside scripts/ counts as dirty.
 # --quiet suppresses OK/INFO lines; content-drift WARNs and ERROR lines are
 # still printed (on stderr), as are --force override WARNs (on stdout).
-# Deps: bash, coreutils, grep, python3 (json parsing — no jq required).
+# Deps: bash, coreutils, diffutils (cmp), python3 (jobs.json parsing only; no jq required)
 set -u
 
 TMP_DST=""
@@ -447,8 +447,9 @@ if [ "$RECONCILE" -eq 1 ]; then
     fi
     if [ "$APPLY" -eq 1 ]; then
       # mktemp in the destination's own directory: no symlink pre-planting, no
-      # cross-filesystem rename; mv -f is an atomic rename within one fs.
-      TMP_DST="$(mktemp "$DST.XXXXXX")" || { echo "ERROR: cannot create temp file next to $DST" >&2; exit 1; }
+      # cross-filesystem rename; mv -f is an atomic rename within one fs. The
+      # .tmp. token keeps a hard-killed copy's leftover gitignored.
+      TMP_DST="$(mktemp "$DST.tmp.XXXXXX")" || { echo "ERROR: cannot create temp file next to $DST" >&2; exit 1; }
       if ! cp -p "$SRC" "$TMP_DST"; then
         rm -f "$TMP_DST"
         echo "ERROR: failed to copy $SRC -> $DST" >&2

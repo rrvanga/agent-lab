@@ -185,6 +185,7 @@ fi
 printf '%s\n' '#!/usr/bin/env bash' 'echo v3b-deployed' > "$HERMES_SCRIPTS/fixture_diff.sh"
 REPO_ROOT="$TMP/repo"
 git -C "$REPO_ROOT" -c init.defaultBranch=main init -q
+cp "$SCRIPT_DIR/../.gitignore" "$REPO_ROOT/.gitignore"
 git -C "$REPO_ROOT" add -A
 git -C "$REPO_ROOT" -c user.email=test@example.invalid -c user.name=test \
   -c commit.gpgsign=false commit -q -m baseline-before-k
@@ -420,6 +421,21 @@ else
   fail "untracked file inside scripts/ -> refuse apply + exit 1 (rc=$RC, out=$OUT)"
 fi
 rm -f "$REPO/untracked_inside.txt"
+
+# --- interrupted apply leftover stays ignored and out of cleanliness probe ---
+CRASH_LEFTOVER="$REPO/$SCOPE_FIX.tmp.Ab12Cd"
+printf '%s\n' 'interrupted copy' > "$CRASH_LEFTOVER"
+CRASH_STATUS="$(git -C "$REPO_ROOT" status --porcelain -- scripts/)"
+capture --quiet --reconcile --toward=repo --apply
+if [ -z "$CRASH_STATUS" ] && [ "$RC" -eq 0 ] \
+    && ! printf '%s' "$OUT" | grep -Fq "$SCOPE_FIX.tmp." \
+    && ! printf '%s' "$OUT" | grep -q "REFUSED: dirty-worktree" \
+    && cmp -s "$REPO/$SCOPE_FIX" "$HERMES_SCRIPTS/$SCOPE_FIX"; then
+  pass "interrupted apply leftover (foo.sh.tmp.XXXXXX) is gitignored and not reported as drift"
+else
+  fail "interrupted apply leftover (foo.sh.tmp.XXXXXX) is gitignored and not reported as drift (rc=$RC, status=$CRASH_STATUS, out=$OUT)"
+fi
+rm -f "$CRASH_LEFTOVER"
 
 # The checker's stderr/stdout split is by redirection in scripts/check-ops-drift.sh;
 # this harness asserts on merged output (run_checker captures 2>&1).
