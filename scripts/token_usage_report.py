@@ -84,23 +84,23 @@ GO_RATES = {
     'grok-4.5':         (2.00, 6.00, 0.50, 0.0),      # GUESS ~ grok-4.6; legacy: absent from live catalog 2026-10-06, kept for historical rows
     'omen-alpha':       (0.20, 0.66, 0.04, 0.0),      # promo model, not on the pricing table
     'union-alpha':      (0.20, 0.66, 0.04, 0.0),      # GUESS ~ omen-alpha
-    'cat-jam-free':     (0.0, 0.0, 0.0, 0.0),         # free Zen model (new 10-13, paid39/zen85); REMOVED from free+zen+go catalogs 2026-10-16, kept for historical rows; FreeTierError 403 outside OpenCode client
+    'cat-jam-free':     (0.0, 0.0, 0.0, 0.0),   # free Zen model (new 10-13, paid39/zen85); REMOVED from free+zen+go catalogs 2026-10-16, kept for historical rows; FreeTierError 403 outside OpenCode client
     'deepseek-v4.1-flash-free': (0.0, 0.0, 0.0, 0.0), # free Zen SKU (new 10-15; free sibling of deepseek-v4.1-flash); FreeTierError 403 outside OpenCode client
     'nemotron-3.5-super-vl-free': (0.0, 0.0, 0.0, 0.0), # free Zen SKU (new 10-15, VL sibling of nemotron-3.5-lightning-free); FreeTierError 403 outside OpenCode client
-    'beam-free':        (0.0, 0.0, 0.0, 0.0),         # free Zen SKU (new 10-16; free tier + zen/v1 + zen/go paid catalog); FreeTierError 403 outside OpenCode client
-    'crouton-alpha-free': (0.0, 0.0, 0.0, 0.0),       # free Zen SKU (new 11-08; free tier + zen/v1 + also on zen/go paid catalog); probe 11-08: 429 FreeUsageLimitError (account-wide free quota)
-    'iceman-free':      (0.0, 0.0, 0.0, 0.0),         # free Zen SKU (new 11-08; free-tier sibling of iceman-contributor-free); probe 11-08: 429 FreeUsageLimitError
-    'inkling-2-small-free': (0.0, 0.0, 0.0, 0.0),     # free Zen SKU (new 11-08; free tier + zen/v1 only, no paid sibling); probe 11-08: 429 FreeUsageLimitError
-    'glm-5.3-flash-free': (0.0, 0.0, 0.0, 0.0),       # free Zen SKU (new 10-16; free sibling of paid glm-5.3-flash; free tier + zen/v1 only); FreeTierError 403 outside OpenCode client
-    'flint-40b-free': (0.0, 0.0, 0.0, 0.0),           # free Zen SKU (free tier + zen/v1, no paid sibling); probe 11-16: 429 FreeUsageLimitError (account-wide free quota)
-    'jev-1.13-free':    (0.0, 0.0, 0.0, 0.0),         # GUESS free SKU (new 11-22 on zen/v1; paid sibling 'jev-1.13' @ zen/go); probe 11-22: 429 FreeUsageLimitError
-    'tidepool-alpha-free': (0.0, 0.0, 0.0, 0.0),      # GUESS free SKU (new 11-22, zen/v1 only, no paid sibling); REMOVED from free+zen catalogs 2026-11-28, kept for historical rows; probe 11-22: 429 FreeUsageLimitError
-    'seaglass-alpha-free': (0.0, 0.0, 0.0, 0.0),      # GUESS free SKU (new 11-28, replaced tidepool-alpha-free in free tier + zen/v1, no paid sibling); probe 11-28: 429 FreeUsageLimitError
-    'hungerg-free':     (0.0, 0.0, 0.0, 0.0),         # GUESS free SKU (new 11-28 on zen/go paid catalog ONLY — absent from free tier and zen/v1, so unusable as fallback); not probed
-    'mimo-v2.6-flash-free': (0.0, 0.0, 0.0, 0.0),     # free Zen SKU (new 11-16; free sibling of mimo-v2.6-flash); probe 11-16: 429 FreeUsageLimitError
+    'beam-free':        (0.0, 0.0, 0.0, 0.0),   # free Zen SKU (new 10-16; free tier + zen/v1 + zen/go paid catalog); FreeTierError 403 outside OpenCode client
+    'crouton-alpha-free': (0.0, 0.0, 0.0, 0.0), # free Zen SKU (new 11-08; free tier + zen/v1 + also on zen/go paid catalog); probe 11-08: 429 FreeUsageLimitError (account-wide free quota)
+    'iceman-free':      (0.0, 0.0, 0.0, 0.0),   # free Zen SKU (new 11-08; free-tier sibling of iceman-contributor-free); probe 11-08: 429 FreeUsageLimitError
+    'inkling-2-small-free': (0.0, 0.0, 0.0, 0.0), # free Zen SKU (new 11-08; free tier + zen/v1 only, no paid sibling); probe 11-08: 429 FreeUsageLimitError
+    'glm-5.3-flash-free': (0.0, 0.0, 0.0, 0.0), # free Zen SKU (new 10-16; free sibling of paid glm-5.3-flash; free tier + zen/v1 only); FreeTierError 403 outside OpenCode client
+    'flint-40b-free':   (0.0, 0.0, 0.0, 0.0),   # free Zen SKU (free tier + zen/v1, no paid sibling); probe 11-16: 429 FreeUsageLimitError (account-wide free quota)
+    'jev-1.13-free':    (0.0, 0.0, 0.0, 0.0),   # GUESS free SKU (new 11-22 on zen/v1; paid sibling 'jev-1.13' @ zen/go); probe 11-22: 429 FreeUsageLimitError
+    'tidepool-alpha-free': (0.0, 0.0, 0.0, 0.0), # GUESS free SKU (new 11-22, zen/v1 only, no paid sibling); REMOVED from free+zen catalogs 2026-11-28, kept for historical rows; probe 11-22: 429 FreeUsageLimitError
+    'seaglass-alpha-free': (0.0, 0.0, 0.0, 0.0), # GUESS free SKU (new 11-28, replaced tidepool-alpha-free in free tier + zen/v1, no paid sibling); probe 11-28: 429 FreeUsageLimitError
+    'hungerg-free':     (0.0, 0.0, 0.0, 0.0),   # GUESS free SKU (new 11-28 on zen/go paid catalog ONLY — absent from free tier and zen/v1, so unusable as fallback); not probed
+    'mimo-v2.6-flash-free': (0.0, 0.0, 0.0, 0.0), # free Zen SKU (new 11-16; free sibling of mimo-v2.6-flash); probe 11-16: 429 FreeUsageLimitError
     'nemotron-3.5-lightning-free': (0.0, 0.0, 0.0, 0.0), # free Zen SKU (long-standing preference-order #3, previously missing from GO_RATES); probe 11-16: 429 FreeUsageLimitError
-    'll-alpha-free':    (0.0, 0.0, 0.0, 0.0),         # REMOVED from free tier/zen 2026-10-16 (6h lifespan); free tier + zen/v1 only, no paid sibling; was FreeTierError 403 outside OpenCode client — entry kept for historical rows
-    'ox-alpha-free':    (0.0, 0.0, 0.0, 0.0),         # promo free
+    'll-alpha-free':    (0.0, 0.0, 0.0, 0.0),   # REMOVED from free tier/zen 2026-10-16 (6h lifespan); free tier + zen/v1 only, no paid sibling; was FreeTierError 403 outside OpenCode client — entry kept for historical rows
+    'ox-alpha-free':    (0.0, 0.0, 0.0, 0.0),   # promo free
     'space-bunny-free': (0.0, 0.0, 0.0, 0.0),         # free Zen stealth model (docs/zen id 'space-bunny-free', base https://opencode.ai/zen/v1; free for limited time); kept for historical/Zen lanes
     'step-5-preview-free': (0.0, 0.0, 0.0, 0.0),      # free preview 10-08; gated 403 outside OpenCode; id RENAMED to paid 'step-5-preview' on the catalogs 2026-10-15
     'step-5-preview':   (1.00, 2.70, 0.10, 0.0),      # VERIFIED 2026-10-15 live opencode.ai/docs/go: $1.00 in / $2.70 out / $0.10 cache-read; no cache-write; "limited time" 4x promo; id 'step-5-preview' @ zen/go/v1 (graduated from free preview)
