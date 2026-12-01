@@ -35,7 +35,7 @@ GO_RATES = {
     # --- non-tiered, verified 2026-09-19 ---
     'claude-haiku-5-5': (0.10, 0.50, 0.01, 0.125),    # VERIFIED 2026-10-08 live Go docs: ≤100K tier; >100K: 0.50/2.50/0.05/0.625; $15/mo, 3850 req/5h
     # --- non-tiered, VERIFIED 2026-10-29 from live https://opencode.ai/docs/go pricing table ---
-    'gemini-4-argon':   (2.00, 10.00, 0.10, 0.0),     # 50%-off promo price (list 4.00/20.00/0.20, no cache-write); 30d bucket $30-120 tiers
+    'gemini-4-argon':   (4.00, 20.00, 0.20, 0.0),     # list price since promo ended 2026-11-30; no cache-write charge; 30d bucket $30-120 tiers
     'kimi-k3.1-pro':    (2.00, 10.00, 0.20, 2.00),    # $15/mo tier listed; cheaper than kimi-k3 despite the .pro name
     'minimax-m3.1-flash': (0.15, 0.60, 0.015, 0.0),   # no cache-write charge; $20/mo tier
     'iceman-contributor-free': (0.0, 0.0, 0.0, 0.0),  # Free / Unlimited (limited time); also on zen/go paid catalog
