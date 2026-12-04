@@ -58,6 +58,11 @@ print(f'Totals: {tot[0]} sessions | {tot[1]} msgs | {tot[2]} tool calls | '
 GO_RATES = {
     # --- non-tiered, verified 2026-09-19 ---
     'claude-haiku-5-5': (0.10, 0.50, 0.01, 0.125),    # VERIFIED 2026-10-08 live Go docs: ≤100K tier; >100K: 0.50/2.50/0.05/0.625; $15/mo, 3850 req/5h
+    # --- non-tiered, VERIFIED 2026-10-29 from live https://opencode.ai/docs/go pricing table ---
+    'gemini-4-argon':   (4.00, 20.00, 0.20, 0.0),     # list price (50%-off promo ended 2026-11-30; verified 2026-12-04 via go/v1 models API: input 4, output 20, cache read 0.2, no cache-write); 30d bucket $30-120 tiers
+    'kimi-k3.1-pro':    (2.00, 10.00, 0.20, 2.00),    # $15/mo tier listed; cheaper than kimi-k3 despite the .pro name
+    'minimax-m3.1-flash': (0.15, 0.60, 0.015, 0.0),   # no cache-write charge; $20/mo tier
+    'iceman-contributor-free': (0.0, 0.0, 0.0, 0.0),  # Free / Unlimited (limited time); also on zen/go paid catalog
     'gemini-4-argon-contributor': (0.10, 0.20, 0.002, 0.0),  # GUESS ~ muse-spark-1.3-contributor (contributor tier = discounted for training rights); NEW on Go paid catalog 2026-10-14, absent from docs pricing table
     'ling-3.1-flash-free': (0.0, 0.0, 0.0, 0.0),      # free; legacy: removed from free/zen catalog 2026-10-14, kept for historical rows
     'glm-5.3-flash':    (0.15, 0.50, 0.03, 0.0),      # $60/mo, 6320 req/5h
@@ -70,19 +75,22 @@ GO_RATES = {
     'kimi-k2.6':        (0.95, 4.00, 0.16, 0.0),      # $60/mo
     'kimi-k2.5':        (0.95, 4.00, 0.16, 0.0),      # GUESS ~ kimi-k2.6
     'longcat-2.0':      (0.30, 1.20, 0.006, 0.0),     # $60/mo, 11400 req/5h
-    'longcat-2.5-preview-free': (0.0, 0.0, 0.0, 0.0),   # free preview 09-26; gated 403 outside OpenCode; also on zen/go paid catalog
+    'longcat-2.5':      (0.30, 1.20, 0.006, 0.0),     # GUESS ~ longcat-2.0 (appeared on zen/go paid catalog 2026-11-22, no docs pricing row; longcat-2.0 and longcat-2.5-free dropped from catalogs same day)
+    'longcat-2.5-preview-free': (0.0, 0.0, 0.0, 0.0),  # free preview 09-26; gated 403 outside OpenCode; also on zen/go paid catalog
+    'longcat-2.5-free': (0.0, 0.0, 0.0, 0.0),         # free Zen SKU (seen on zen/go paid30 11-13, no $ cap tier); probe 11-13: 429 FreeUsageLimitError (account-wide free quota)
     'mimo-v2.5':        (0.14, 0.28, 0.0028, 0.0),    # $60/mo, 30100 req/5h
-    'mimo-v2.5-pro':    (0.435, 0.87, 0.003625, 0.0), # $15/mo
-    'mimo-v2.6-flash':   (0.14, 0.28, 0.0028, 0.0),    # verified 09-22 live docs; ~mimo-v2.5; $60/mo, 30100 req/5h
-    'mimo-v2.6-pro':     (0.435, 0.87, 0.003625, 0.0), # verified 09-22 live docs; ~mimo-v2.5-pro; $15/mo
-    'mimo-v2-pro':      (0.435, 0.87, 0.003625, 0.0), # GUESS ~ mimo-v2.5-pro
-    'mimo-v2-omni':     (0.435, 0.87, 0.003625, 0.0), # GUESS ~ mimo-v2.5-pro
+    'mimo-v2.5-pro':    (0.435, 0.87, 0.003625, 0.0),  # $15/mo
+    'mimo-v2.6-flash':   (0.14, 0.28, 0.0028, 0.0),   # verified 09-22 live docs; ~mimo-v2.5; $60/mo, 30100 req/5h
+    'mimo-v2.6-pro':     (0.435, 0.87, 0.003625, 0.0),  # verified 09-22 live docs; ~mimo-v2.5-pro; $15/mo
+    'mimo-v2-pro':      (0.435, 0.87, 0.003625, 0.0),  # GUESS ~ mimo-v2.5-pro
+    'mimo-v2-omni':     (0.435, 0.87, 0.003625, 0.0),  # GUESS ~ mimo-v2.5-pro
     'minimax-m3':       (0.30, 1.20, 0.06, 0.0),      # $60/mo
     'minimax-m2.7':     (0.30, 1.20, 0.06, 0.375),    # $60/mo
     'minimax-m2.5':     (0.30, 1.20, 0.06, 0.375),    # $60/mo
     'muse-spark-1.3-contributor': (0.10, 0.20, 0.002, 0.0),  # $60/mo, 45300 req/5h; trains on your data
     'muse-spark-1.2-contributor': (0.10, 0.20, 0.002, 0.0),  # $60/mo; trains on your data
     'qwen3.8-max':      (2.00, 6.00, 0.25, 2.50),     # $15/mo
+    'qwen4-max':        (2.00, 6.00, 0.25, 2.50),     # GUESS ~ qwen3.8-max (new on Go paid catalog 2026-11-15; appears in docs model list but NO pricing row published; qwen3.7-max precedent ran 25% higher, so treat as possible slight undercount); $15/mo assumed
     'qwen3.8-flash':    (0.15, 0.47, 0.016, 0.20),    # $30/mo, 5400 req/5h
     'qwen3.7-max':      (2.50, 7.50, 0.50, 3.125),    # $30/mo
     'qwen3.7-plus':     (0.40, 1.60, 0.04, 0.50),     # $60/mo; >256K tokens: 1.20 / 4.80 / 0.12 / 1.50
@@ -91,6 +99,8 @@ GO_RATES = {
     'hy3':              (0.14, 0.58, 0.035, 0.0),     # $60/mo
     'hy3-preview':      (0.14, 0.58, 0.035, 0.0),     # GUESS ~ hy3
     'hy4-preview':      (0.834, 2.501, 0.042, 0.0),   # $30/mo
+    'hy4':              (0.834, 2.501, 0.042, 0.0),   # GUESS ~ hy4-preview (hy4-preview graduated to 'hy4' on the paid catalog 2026-11-08; no docs pricing row yet); $30/mo assumed
+    'hy4-flash-free':   (0.0, 0.0, 0.0, 0.0),         # GUESS free Zen SKU (new 11-16, free-tier sibling of hy4; also listed on zen/go paid catalog; free SKUs on that catalog bill $0); probe 11-16: 429 FreeUsageLimitError (account-wide free quota)
     'gpt-5.6-luna':     (0.20, 1.20, 0.02, 0.25),     # <=272K tier; >272K tokens: 0.40 / 1.80 / 0.04 / 0.50; $15/mo
     'gpt-6-luna':       (0.10, 0.50, 0.01, 0.125),    # <=272K: 0.10/0.50/0.01/0.125; >272K: 0.20/0.75/0.02/0.25; $15/mo
     'grok-4.6':         (2.00, 6.00, 0.50, 0.0),      # <=200K tier; >200K tokens: 4.00 / 12.00 / 1.00; $15/mo
@@ -98,23 +108,35 @@ GO_RATES = {
     'grok-4.5':         (2.00, 6.00, 0.50, 0.0),      # GUESS ~ grok-4.6; legacy: absent from live catalog 2026-10-06, kept for historical rows
     'omen-alpha':       (0.20, 0.66, 0.04, 0.0),      # promo model, not on the pricing table
     'union-alpha':      (0.20, 0.66, 0.04, 0.0),      # GUESS ~ omen-alpha
-    'cat-jam-free':     (0.0, 0.0, 0.0, 0.0),   # free Zen model (new 10-13, paid39/zen85); REMOVED from free+zen+go catalogs 2026-10-16, kept for historical rows; FreeTierError 403 outside OpenCode client
-    'deepseek-v4.1-flash-free': (0.0, 0.0, 0.0, 0.0), # free Zen SKU (new 10-15; free sibling of deepseek-v4.1-flash); FreeTierError 403 outside OpenCode client
-    'nemotron-3.5-super-vl-free': (0.0, 0.0, 0.0, 0.0), # free Zen SKU (new 10-15, VL sibling of nemotron-3.5-lightning-free); FreeTierError 403 outside OpenCode client
-    'beam-free':        (0.0, 0.0, 0.0, 0.0),   # free Zen SKU (new 10-16; free tier + zen/v1 + zen/go paid catalog); FreeTierError 403 outside OpenCode client
-    'glm-5.3-flash-free': (0.0, 0.0, 0.0, 0.0), # free Zen SKU (new 10-16; free sibling of paid glm-5.3-flash; free tier + zen/v1 only); FreeTierError 403 outside OpenCode client
-    'll-alpha-free':    (0.0, 0.0, 0.0, 0.0),   # free Zen SKU (new 10-16; free tier + zen/v1 only, no paid sibling); FreeTierError 403 outside OpenCode client
-    'ox-alpha-free':    (0.0, 0.0, 0.0, 0.0),   # promo free
+    'cat-jam-free':     (0.0, 0.0, 0.0, 0.0),         # free Zen model (new 10-13, paid39/zen85); REMOVED from free+zen+go catalogs 2026-10-16, kept for historical rows; FreeTierError 403 outside OpenCode client
+    'deepseek-v4.1-flash-free': (0.0, 0.0, 0.0, 0.0),  # free Zen SKU (new 10-15; free sibling of deepseek-v4.1-flash); FreeTierError 403 outside OpenCode client
+    'nemotron-3.5-super-vl-free': (0.0, 0.0, 0.0, 0.0),  # free Zen SKU (new 10-15, VL sibling of nemotron-3.5-lightning-free); FreeTierError 403 outside OpenCode client
+    'beam-free':        (0.0, 0.0, 0.0, 0.0),         # free Zen SKU (new 10-16; free tier + zen/v1 + zen/go paid catalog); FreeTierError 403 outside OpenCode client; RETIRED from zen+go catalogs 2026-12-01 (id gone)
+    'beam-contributor': (0.0, 0.0, 0.0, 0.0),         # DOCS-FREE (not guessed): opencode.ai/docs/go "Beam Contributor: Free"; go/v1 paid catalog only, requires workspace toggle "Allow paid endpoints that train on request data". probe 2026-12-01: go/v1 400 privacy-gate, zen/v1 400 "Model is unavailable"
+    'crouton-alpha-free': (0.0, 0.0, 0.0, 0.0),       # free Zen SKU (new 11-08; free tier + zen/v1 + also on zen/go paid catalog); probe 11-08: 429 FreeUsageLimitError (account-wide free quota)
+    'iceman-free':      (0.0, 0.0, 0.0, 0.0),         # free Zen SKU (new 11-08; free-tier sibling of iceman-contributor-free); probe 11-08: 429 FreeUsageLimitError
+    'inkling-2-small-free': (0.0, 0.0, 0.0, 0.0),     # free Zen SKU (new 11-08; free tier + zen/v1 only, no paid sibling); probe 11-08: 429 FreeUsageLimitError
+    'glm-5.3-flash-free': (0.0, 0.0, 0.0, 0.0),       # free Zen SKU (new 10-16; free sibling of paid glm-5.3-flash; free tier + zen/v1 only); FreeTierError 403 outside OpenCode client
+    'flint-40b-free':   (0.0, 0.0, 0.0, 0.0),         # free Zen SKU (free tier + zen/v1, no paid sibling); probe 11-16: 429 FreeUsageLimitError (account-wide free quota)
+    'jev-1.13-free':    (0.0, 0.0, 0.0, 0.0),         # GUESS free SKU (new 11-22 on zen/v1; paid sibling 'jev-1.13' @ zen/go); probe 11-22: 429 FreeUsageLimitError
+    'tidepool-alpha-free': (0.0, 0.0, 0.0, 0.0),      # GUESS free SKU (new 11-22, zen/v1 only, no paid sibling); REMOVED from free+zen catalogs 2026-11-28, kept for historical rows; probe 11-22: 429 FreeUsageLimitError
+    'seaglass-alpha-free': (0.0, 0.0, 0.0, 0.0),      # GUESS free SKU (new 11-28, replaced tidepool-alpha-free in free tier + zen/v1, no paid sibling); probe 11-28: 429 FreeUsageLimitError
+    'hungerg-free':     (0.0, 0.0, 0.0, 0.0),         # GUESS free SKU (new 11-28 on zen/go paid catalog ONLY — absent from free tier and zen/v1, so unusable as fallback); not probed
+    'mimo-v2.6-flash-free': (0.0, 0.0, 0.0, 0.0),     # free Zen SKU (new 11-16; free sibling of mimo-v2.6-flash); probe 11-16: 429 FreeUsageLimitError
+    'nemotron-3.5-lightning-free': (0.0, 0.0, 0.0, 0.0),  # free Zen SKU (long-standing preference-order #3, previously missing from GO_RATES); probe 11-16: 429 FreeUsageLimitError
+    'll-alpha-free':    (0.0, 0.0, 0.0, 0.0),         # REMOVED from free tier/zen 2026-10-16 (6h lifespan); free tier + zen/v1 only, no paid sibling; was FreeTierError 403 outside OpenCode client — entry kept for historical rows
+    'ox-alpha-free':    (0.0, 0.0, 0.0, 0.0),         # promo free
     'space-bunny-free': (0.0, 0.0, 0.0, 0.0),         # free Zen stealth model (docs/zen id 'space-bunny-free', base https://opencode.ai/zen/v1; free for limited time); kept for historical/Zen lanes
     'step-5-preview-free': (0.0, 0.0, 0.0, 0.0),      # free preview 10-08; gated 403 outside OpenCode; id RENAMED to paid 'step-5-preview' on the catalogs 2026-10-15
     'step-5-preview':   (1.00, 2.70, 0.10, 0.0),      # VERIFIED 2026-10-15 live opencode.ai/docs/go: $1.00 in / $2.70 out / $0.10 cache-read; no cache-write; "limited time" 4x promo; id 'step-5-preview' @ zen/go/v1 (graduated from free preview)
+    'step-5':           (1.00, 2.70, 0.10, 0.0),      # GUESS ~ step-5-preview (2026-11-30: 'step-5-preview' left the catalog, 'step-5' appeared — same family graduation). Carries the verified 10-15 step-5-preview rates ($1.00 in / $2.70 out / $0.10 cache-read, no cache-write); official go.mdx raw URL returned HTTP 404 at pricing time, so re-verify when docs reachable
     'space-bunny':      (0.15, 0.60, 0.03, 0.0),      # PAID, live 2026-10-08 Go docs: $0.15 in / $0.60 out / $0.03 cache-read per M; $30/mo; 3130 req/5h; id 'space-bunny' @ zen/go/v1
     # --- DeepSeek: peak/off-peak blend (see DS_PEAK_TIERS for exact pairs) ---
-    'deepseek-v4-flash':            (0.18125, 0.725, 0.003625, 0.0),   # $30/mo, 13000 req/5h
-    'deepseek-v4.1-flash':          (0.18125, 0.725, 0.003625, 0.0),   # $80/mo, 34,670 req/5h — re-verified 2026-10-14 from opencode.ai/docs/go (base Go monthly limit $80); peak 01:00-04:00 & 06:00-10:00 UTC Mon-Fri, everything else off-peak
-    'deepseek-flash':               (0.18125, 0.725, 0.003625, 0.0),   # GUESS ~ deepseek-v4-flash; legacy: absent from live catalog 2026-10-06, kept for historical rows
-    'deepseek-v4-flash-vision-exp': (0.18125, 0.725, 0.003625, 0.0),   # $15/mo
-    'deepseek-v4-pro':              (0.7975, 2.3925, 0.026583, 0.0),   # $15/mo, 1050 req/5h
+    'deepseek-v4-flash':            (0.18125, 0.725, 0.003625, 0.0),  # $30/mo, 13000 req/5h
+    'deepseek-v4.1-flash':          (0.18125, 0.725, 0.003625, 0.0),  # $80/mo, 34,670 req/5h — re-verified 2026-10-14 from opencode.ai/docs/go (base Go monthly limit $80); peak 01:00-04:00 & 06:00-10:00 UTC Mon-Fri, everything else off-peak
+    'deepseek-flash':               (0.18125, 0.725, 0.003625, 0.0),  # GUESS ~ deepseek-v4-flash; legacy: absent from live catalog 2026-10-06, kept for historical rows
+    'deepseek-v4-flash-vision-exp': (0.18125, 0.725, 0.003625, 0.0),  # $15/mo
+    'deepseek-v4-pro':              (0.7975, 2.3925, 0.026583, 0.0),  # $15/mo, 1050 req/5h
 }
 
 # Exact DeepSeek tiers: model -> (off_peak, peak), each (input, output, cache_read).
@@ -139,12 +161,13 @@ GO_MODEL_MONTHLY = {
     'minimax-m2.5': 60,  # legacy: absent from live catalog 2026-10-06, kept for historical rows
     'muse-spark-1.3-contributor': 60, 'muse-spark-1.2-contributor': 60,
     'qwen3.8-max': 15, 'qwen3.8-flash': 30,
+    'qwen4-max': 15,  # GUESS ~ qwen3.8-max (no docs cap row yet, added 2026-11-15)
     'qwen3.7-max': 30,  # legacy: absent from live catalog 2026-10-06, kept for historical rows
     'qwen3.7-plus': 60,  # live 2026-10-06
     'qwen3.6-plus': 60,  # legacy: absent from live catalog 2026-10-06, kept for historical rows
     'deepseek-v4.1-flash': 80, 'deepseek-v4-pro': 15,
     'deepseek-v4-flash': 30, 'deepseek-v4-flash-vision-exp': 15,
-    'hy4-preview': 30, 'hy3': 60, 'grok-4.6': 15, 'grok-4.7': 15, 'gpt-5.6-luna': 15, 'gpt-6-luna': 15,
+    'hy4-preview': 30, 'hy4': 30, 'hy3': 60, 'grok-4.6': 15, 'grok-4.7': 15, 'gpt-5.6-luna': 15, 'gpt-6-luna': 15,  # hy4 = GUESS ~ hy4-preview
     'space-bunny': 30,  # live 2026-10-08 Go: $30/mo (base Go), 3130 req/5h; Zen free 'space-bunny-free' has no monthly cap
     'claude-haiku-5-5': 15,  # live 2026-10-08: $15/mo (base Go), 3850 req/5h
 }

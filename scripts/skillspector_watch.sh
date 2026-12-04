@@ -11,6 +11,11 @@ env -u PYTHONPATH python3 - "$SCAN_JSON" <<'EOF'
 import json, sys
 d = json.load(open(sys.argv[1]))
 issues = d['issues'] if isinstance(d, dict) else d
+# Skip non-live trees: retired skills (.archive/) and curator snapshot backups
+# are not actionable and caused ~88% alarm noise. Detection itself is untouched.
+NOISE = ('.archive/', '.curator_backups/')
+issues = [i for i in issues
+          if not any(s in str(i.get('location', {}).get('file', '')) for s in NOISE)]
 if not issues:
     sys.exit(0)
 print(f"skillspector: {len(issues)} NEW finding(s) vs baseline")
