@@ -45,3 +45,24 @@ Nothing in the 30-day window had touched argon (`session_model_usage`: 0 argon r
   (issue #43). Next rate-audit candidate.
 - `longcat-2.5`, `qwen4-max`, `hy4` entered git this run at deployed values that were never date-stamped as
   verified; verify + stamp them next pass.
+- **Rate audits should start at `GET https://opencode.ai/inference/go/v1/models`, not the docs page.** The
+  docs `/go/` page no longer carries a per-model price table (it renders client-side from the catalog), and
+  the endpoint returns `cost: {input, output, cache: {read, write}}` per model — machine-readable, dated by
+  the fetch, and it covers SKUs the table never listed.
+
+## 2026-12-04 close-out — why the 12-01 branch never shipped
+
+- The 12-01 run built the fix but could not deploy it: the live copies in `~/.hermes/scripts/` kept advancing
+  (`beam-free` retired, `beam-contributor` added on 12-01), so a plain `--toward=deployed` would have silently
+  reverted that catalog coverage. Resolution: reconcile repo ← deployed **first**, then re-apply the argon
+  change on top. Order matters; the reverse order loses whichever side moved last.
+- List price re-verified from the catalog API (not the footnote): `gemini-4-argon` → input 4, output 20,
+  cache-read 0.20, no cache-write. Matches what the 11-28 docs footnote implied.
+- Parity guard upgraded: it now also asserts the two `GO_RATES` blocks are **byte-identical**, not merely
+  value-equal. Divergence prints a capped unified diff and exits 1; issue #45 criterion 1 is now enforced by
+  the script instead of by a one-off manual `diff`.
+- Final state: 78 rate rows, `PARITY OK` + `GO_RATES blocks byte-identical`, `py_compile` clean, deployed
+  copies synced, `check-ops-drift.sh` clean.
+- Lesson: a pricing constant that is correct in git but unshipped is not fixed — the meter runs the deployed
+  copy. Treat "deploy + drift-clean" as the definition of done, and reconcile toward the side that is ahead
+  before editing either copy.
