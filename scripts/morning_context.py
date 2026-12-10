@@ -90,7 +90,7 @@ GO_RATES = {
     'muse-spark-1.3-contributor': (0.10, 0.20, 0.002, 0.0),  # $60/mo, 45300 req/5h; trains on your data
     'muse-spark-1.2-contributor': (0.10, 0.20, 0.002, 0.0),  # $60/mo; trains on your data
     'qwen3.8-max':      (2.00, 6.00, 0.25, 2.50),     # $15/mo
-    'qwen4-max':        (2.00, 6.00, 0.25, 2.50),     # GUESS ~ qwen3.8-max (new on Go paid catalog 2026-11-15; appears in docs model list but NO pricing row published; qwen3.7-max precedent ran 25% higher, so treat as possible slight undercount); $15/mo assumed
+    'qwen4-max':        (1.50, 4.50, 0.075, 1.875),   # catalog 12-10: 1.5/4.5/0.075; cache-write 1.875 (5m tier, 1h = 3.0) — was 2.0/6.0/0.25/2.5 guess
     'qwen3.8-flash':    (0.15, 0.47, 0.016, 0.20),    # $30/mo, 5400 req/5h
     'qwen3.7-max':      (2.50, 7.50, 0.50, 3.125),    # $30/mo
     'qwen3.7-plus':     (0.40, 1.60, 0.04, 0.50),     # $60/mo; >256K tokens: 1.20 / 4.80 / 0.12 / 1.50
@@ -131,6 +131,18 @@ GO_RATES = {
     'step-5-preview':   (1.00, 2.70, 0.10, 0.0),      # VERIFIED 2026-10-15 live opencode.ai/docs/go: $1.00 in / $2.70 out / $0.10 cache-read; no cache-write; "limited time" 4x promo; id 'step-5-preview' @ zen/go/v1 (graduated from free preview)
     'step-5':           (1.00, 2.70, 0.10, 0.0),      # GUESS ~ step-5-preview (2026-11-30: 'step-5-preview' left the catalog, 'step-5' appeared — same family graduation). Carries the verified 10-15 step-5-preview rates ($1.00 in / $2.70 out / $0.10 cache-read, no cache-write); official go.mdx raw URL returned HTTP 404 at pricing time, so re-verify when docs reachable
     'space-bunny':      (0.15, 0.60, 0.03, 0.0),      # PAID, live 2026-10-08 Go docs: $0.15 in / $0.60 out / $0.03 cache-read per M; $30/mo; 3130 req/5h; id 'space-bunny' @ zen/go/v1
+    # --- added 2026-12-10: synced from deployed canonical; values verified against GET https://opencode.ai/inference/go/v1/models cost block ---
+    'gemini-decision-1':      (0.10, 0.0, 0.0, 0.0),      # $0.10 in, output free (catalog 12-10)
+    'gemini-embedding-2':     (0.20, 0.0, 0.0, 0.0),      # embedding: $0.20/1M in (catalog 12-10)
+    'gpt-6-luna-decision':    (0.10, 0.0, 0.01, 0.125),   # <=272K tier: 0.10/-/0.01/0.125; >272K: 0.20/-/0.02/0.25 (catalog 12-10)
+    'glm-5.4':                (1.40, 4.40, 0.26, 0.0),    # catalog 12-10 confirms prior guess 1.4/4.4/0.26
+    'hy4-flash':              (0.07, 0.281, 0.003, 0.0),  # CORRECTED: deployed guess 0.25/0.75/0.0125 overstated 3.5x (catalog 12-10)
+    'jev-1.14':               (0.042, 0.0, 0.0, 0.0),     # $0.042 in, output free (catalog 12-10)
+    'minimax-m4':             (0.80, 3.10, 0.05, 0.0),    # CORRECTED: deployed guess 0.30/1.20/0.06 understated 2.6x (catalog 12-10)
+    'muse-ember-1.1-free':    (0.0, 0.0, 0.0, 0.0),       # free SKU (catalog 12-10)
+    'qwen3-embedding-8b':     (0.01, 0.0, 0.0, 0.0),      # embedding: $0.01/1M in (catalog 12-10)
+    'subq-savant-1.4-free':   (0.0, 0.0, 0.0, 0.0),       # free SKU (catalog 12-10)
+    'text-embedding-3-small': (0.02, 0.0, 0.0, 0.0),      # embedding: $0.02/1M in (catalog 12-10)
     # --- DeepSeek: peak/off-peak blend (see DS_PEAK_TIERS for exact pairs) ---
     'deepseek-v4-flash':            (0.18125, 0.725, 0.003625, 0.0),  # $30/mo, 13000 req/5h
     'deepseek-v4.1-flash':          (0.18125, 0.725, 0.003625, 0.0),  # $80/mo, 34,670 req/5h — re-verified 2026-10-14 from opencode.ai/docs/go (base Go monthly limit $80); peak 01:00-04:00 & 06:00-10:00 UTC Mon-Fri, everything else off-peak
