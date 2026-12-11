@@ -11,8 +11,9 @@ Follow-up to issue #45. Promo expiry, honestly billed.
   `skillspector_watch.sh` carried an unmerged `.archive/` + `.curator_backups/` noise filter. Without the
   reconcile step the argon fix had no row to land on — the repo copy simply didn't have the model.
 - **New `scripts/check-go-rates-parity.py`**: parses both `GO_RATES` blocks out of the source (values only,
-  comments/whitespace ignored) and fails loudly. Exit 0 `PARITY OK: 77 rate rows identical`, exit 1 on any
-  key/value divergence, exit 2 if a block won't parse.
+  comments/whitespace ignored) and fails loudly. Exit 0 prints `PARITY OK` with the row count it compared
+  in both meters (the count is whatever the script prints, currently 89, not a number to hardcode here),
+  exit 1 on any key/value divergence, exit 2 if a block won't parse.
 - Duplicate-table padding in `token_usage_report.py` aligned to `morning_context.py`, so
   `diff` of the two `GO_RATES` blocks is now empty (issue #45 criterion 1).
 
@@ -66,3 +67,18 @@ Nothing in the 30-day window had touched argon (`session_model_usage`: 0 argon r
 - Lesson: a pricing constant that is correct in git but unshipped is not fixed — the meter runs the deployed
   copy. Treat "deploy + drift-clean" as the definition of done, and reconcile toward the side that is ahead
   before editing either copy.
+
+## 2026-12-11 close-out — MOA review findings
+
+- The deployed copies — the ones cron actually runs — still carried the 2x argon under-count at review
+  time; the fix is only real once `check-ops-drift.sh --reconcile --toward=deployed --apply` has run
+  and the parity guard (now deployed-aware) reports repo == deployed.
+- The guard had been structurally blind to repo↔deployed drift (it resolved paths relative to its own
+  tree); it now parses the deployed pair when present and `--require-deployed` makes absence fatal.
+- `skillspector_watch.sh` noise filter switched from substring to path-component matching, and the
+  script now propagates the scan's exit code instead of masking a crash behind `rm -f` + exit 0.
+- `kimi-k3` cache-write corrected 0.0 → 3.00 (catalog-verified 2026-12-11).
+- GO_MODEL_MONTHLY caps added for argon/glm-5.4/minimax-m4/hy4-flash/step-5/longcat-2.5 so the
+  nearest-ceiling readout tracks them (GUESS values flagged).
+- One accepted nit, documented as a decision: regex block parsing was kept (fail-loud on a column-0
+  `}` violation, multi-definition now fatal) instead of converting to ast.literal_eval.

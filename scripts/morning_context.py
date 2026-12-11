@@ -70,7 +70,7 @@ GO_RATES = {
     'glm-5.2':          (1.40, 4.40, 0.26, 0.0),      # $60/mo
     'glm-5.1':          (1.40, 4.40, 0.26, 0.0),      # $60/mo
     'glm-5':            (1.40, 4.40, 0.26, 0.0),      # GUESS ~ glm-5.1
-    'kimi-k3':          (3.00, 15.00, 0.30, 0.0),     # $15/mo, only 110 req/5h
+    'kimi-k3':          (3.00, 15.00, 0.30, 3.00),     # $15/mo, only 110 req/5h
     'kimi-k2.7-code':   (0.95, 4.00, 0.19, 0.0),      # $60/mo
     'kimi-k2.6':        (0.95, 4.00, 0.16, 0.0),      # $60/mo
     'kimi-k2.5':        (0.95, 4.00, 0.16, 0.0),      # GUESS ~ kimi-k2.6
@@ -167,10 +167,13 @@ DS_PEAK_TIERS = {
 GO_MODEL_MONTHLY = {
     'glm-5.3-flash': 60, 'glm-5.3': 15, 'glm-5.2': 60,
     'glm-5.1': 60,  # legacy: absent from live catalog 2026-10-06, kept for historical rows
+    'glm-5.4': 60,  # GUESS ~ glm-5.2 / glm-5.3-flash tier (added 2026-12-11)
     'kimi-k3': 15, 'kimi-k2.7-code': 60, 'kimi-k2.6': 60,
     'longcat-2.0': 60, 'mimo-v2.5': 60, 'mimo-v2.5-pro': 15, 'mimo-v2.6-flash': 60, 'mimo-v2.6-pro': 15,
+    'longcat-2.5': 30,  # GUESS; conservative vs longcat-2.0 60, newer SKU (added 2026-12-11)
     'minimax-m3': 60, 'minimax-m2.7': 60,
     'minimax-m2.5': 60,  # legacy: absent from live catalog 2026-10-06, kept for historical rows
+    'minimax-m4': 60,  # GUESS ~ minimax-m3 tier (added 2026-12-11)
     'muse-spark-1.3-contributor': 60, 'muse-spark-1.2-contributor': 60,
     'qwen3.8-max': 15, 'qwen3.8-flash': 30,
     'qwen4-max': 15,  # GUESS ~ qwen3.8-max (no docs cap row yet, added 2026-11-15)
@@ -180,8 +183,11 @@ GO_MODEL_MONTHLY = {
     'deepseek-v4.1-flash': 80, 'deepseek-v4-pro': 15,
     'deepseek-v4-flash': 30, 'deepseek-v4-flash-vision-exp': 15,
     'hy4-preview': 30, 'hy4': 30, 'hy3': 60, 'grok-4.6': 15, 'grok-4.7': 15, 'gpt-5.6-luna': 15, 'gpt-6-luna': 15,  # hy4 = GUESS ~ hy4-preview
+    'hy4-flash': 30,  # GUESS ~ hy4 / hy4-preview tier (added 2026-12-11)
     'space-bunny': 30,  # live 2026-10-08 Go: $30/mo (base Go), 3130 req/5h; Zen free 'space-bunny-free' has no monthly cap
     'claude-haiku-5-5': 15,  # live 2026-10-08: $15/mo (base Go), 3850 req/5h
+    'gemini-4-argon': 30,  # 30d bucket $30-120 tier; conservative end (added 2026-12-11)
+    'step-5': 30,  # GUESS (added 2026-12-11)
 }
 # Gateway model strings that actually route to the default model (config.yaml aliases).
 MODEL_ALIASES = {
