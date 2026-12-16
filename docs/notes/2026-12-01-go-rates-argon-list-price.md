@@ -95,3 +95,7 @@ Nothing in the 30-day window had touched argon (`session_model_usage`: 0 argon r
   `deepseek-v4.1-flash-fast` req cap 8,670 is a GUESS scaled by monthly tier.
 - Lesson: a live write can land between gate launch and merge. Re-run both the parity guard and
   `check-ops-drift.sh` after the gate returns and before merging, not only at the start of the run.
+- Merged as PR #46 (squash, `main` = `8399968`) after the MOA gate returned **APPROVE** on head
+  `23220e8` (5 files, +448/-40). Two non-blocking MINORs on `skillspector_watch.sh` (scan exit code
+  still discarded; unexpected JSON shape maps to zero findings) were split out to issue #47. Post-merge
+  deploy check: `--toward=deployed` reported no content drift, parity 90 rows OK, drift rc=0.
