@@ -82,3 +82,16 @@ Nothing in the 30-day window had touched argon (`session_model_usage`: 0 argon r
   nearest-ceiling readout tracks them (GUESS values flagged).
 - One accepted nit, documented as a decision: regex block parsing was kept (fail-loud on a column-0
   `}` violation, multi-definition now fatal) instead of converting to ast.literal_eval.
+
+## 2026-12-15 close-out — flash-fast sync while the gate ran
+
+- A live write to `~/.hermes/scripts/` at 17:58 added `deepseek-v4.1-flash-fast` (GO_RATES, DS_PEAK_TIERS,
+  GO_MODEL_MONTHLY, PER_MODEL_REQ_CAPS) to the deployed meters after the review gate had started, so
+  `check-ops-drift.sh` went WARN (rc=3) and the parity guard failed. Re-verified against
+  `GET https://opencode.ai/inference/go/v1/models` (base 0.30/1.20/0.006, 2x peak multiplier in the same
+  UTC windows, go $20 / go-plus $80) — blend 0.3624/1.4496/0.007248 is arithmetically correct — then
+  reconciled repo ← deployed via `check-ops-drift.sh --reconcile --toward=repo --apply`.
+- Final state: 90 rate rows, repo == deployed (`DEPLOYED PARITY OK`), `check-ops-drift.sh` clean (rc=0).
+  `deepseek-v4.1-flash-fast` req cap 8,670 is a GUESS scaled by monthly tier.
+- Lesson: a live write can land between gate launch and merge. Re-run both the parity guard and
+  `check-ops-drift.sh` after the gate returns and before merging, not only at the start of the run.

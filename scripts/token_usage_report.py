@@ -122,6 +122,7 @@ GO_RATES = {
     # --- DeepSeek: peak/off-peak blend (see DS_PEAK_TIERS for exact pairs) ---
     'deepseek-v4-flash':            (0.18125, 0.725, 0.003625, 0.0),  # $30/mo, 13000 req/5h
     'deepseek-v4.1-flash':          (0.18125, 0.725, 0.003625, 0.0),  # $80/mo, 34,670 req/5h — re-verified 2026-10-14 from opencode.ai/docs/go (base Go monthly limit $80); peak 01:00-04:00 & 06:00-10:00 UTC Mon-Fri, everything else off-peak
+    'deepseek-v4.1-flash-fast':     (0.3624, 1.4496, 0.007248, 0.0),  # VERIFIED 2026-12-15 via go/v1 models API cost block: base 0.30/1.20/0.006 + 2x peak multiplier (same UTC windows as DeepSeek); 0.792/0.208 blend; $20/mo base Go tier (go-plus $80)
     'deepseek-flash':               (0.18125, 0.725, 0.003625, 0.0),  # GUESS ~ deepseek-v4-flash; legacy: absent from live catalog 2026-10-06, kept for historical rows
     'deepseek-v4-flash-vision-exp': (0.18125, 0.725, 0.003625, 0.0),  # $15/mo
     'deepseek-v4-pro':              (0.7975, 2.3925, 0.026583, 0.0),  # $15/mo, 1050 req/5h
@@ -131,6 +132,7 @@ GO_RATES = {
 DS_PEAK_TIERS = {
     'deepseek-v4-flash':            ((0.15, 0.60, 0.003), (0.30, 1.20, 0.006)),
     'deepseek-v4.1-flash':          ((0.15, 0.60, 0.003), (0.30, 1.20, 0.006)),
+    'deepseek-v4.1-flash-fast':     ((0.30, 1.20, 0.006), (0.60, 2.40, 0.012)),  # VERIFIED go/v1 models API cost block 2026-12-15 (2x peak multiplier)
     'deepseek-v4-flash-vision-exp': ((0.15, 0.60, 0.003), (0.30, 1.20, 0.006)),
     'deepseek-v4-pro':              ((0.66, 1.98, 0.022), (1.32, 3.96, 0.044)),
 }
@@ -156,7 +158,7 @@ GO_MODEL_MONTHLY = {
     'qwen3.7-max': 30,  # legacy: absent from live catalog 2026-10-06, kept for historical rows
     'qwen3.7-plus': 60,  # live 2026-10-06
     'qwen3.6-plus': 60,  # legacy: absent from live catalog 2026-10-06, kept for historical rows
-    'deepseek-v4.1-flash': 80, 'deepseek-v4-pro': 15,
+    'deepseek-v4.1-flash': 80, 'deepseek-v4.1-flash-fast': 20, 'deepseek-v4-pro': 15,  # flash-fast: live go/v1 models API 2026-12-15 (go: 20, go-plus: 80)
     'deepseek-v4-flash': 30, 'deepseek-v4-flash-vision-exp': 15,
     'hy4-preview': 30, 'hy4': 30, 'hy3': 60, 'grok-4.6': 15, 'grok-4.7': 15, 'gpt-5.6-luna': 15, 'gpt-6-luna': 15,  # hy4 = GUESS ~ hy4-preview
     'hy4-flash': 30,  # GUESS ~ hy4 / hy4-preview tier (added 2026-12-11)
@@ -197,6 +199,7 @@ PER_MODEL_REQ_CAPS = {
     'qwen3.7-plus': 4300,
     'qwen3.6-plus': 3300,
     'deepseek-v4.1-flash': 34670,   # $80/mo, 34,670 req/5h — re-verified 2026-10-14 (opencode.ai/docs/go "Estimated requests", base Go)
+    'deepseek-v4.1-flash-fast': 8670,  # GUESS: scaled from deepseek-v4.1-flash 34,670 req/5h by $20/$80 monthly tier (no docs estimated-requests row yet, added 2026-12-15)
     'deepseek-v4-pro': 1050,
     'deepseek-v4-flash': 13000,
     'deepseek-v4-flash-vision-exp': 6500,
