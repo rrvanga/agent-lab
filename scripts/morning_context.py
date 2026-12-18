@@ -133,6 +133,7 @@ GO_RATES = {
     'space-bunny':      (0.15, 0.60, 0.03, 0.0),      # PAID, live 2026-10-08 Go docs: $0.15 in / $0.60 out / $0.03 cache-read per M; $30/mo; 3130 req/5h; id 'space-bunny' @ zen/go/v1
     # --- added 2026-12-10: synced from deployed canonical; values verified against GET https://opencode.ai/inference/go/v1/models cost block ---
     'gemini-decision-1':      (0.10, 0.0, 0.0, 0.0),      # $0.10 in, output free (catalog 12-10)
+    'gemini-decision-2':      (0.10, 0.0, 0.0, 0.0),      # VERIFIED 2026-12-16 via go/v1 models API cost block: $0.10 in, output free (sibling of gemini-decision-1)
     'gemini-embedding-2':     (0.20, 0.0, 0.0, 0.0),      # embedding: $0.20/1M in (catalog 12-10)
     'gpt-6-luna-decision':    (0.10, 0.0, 0.01, 0.125),   # <=272K tier: 0.10/-/0.01/0.125; >272K: 0.20/-/0.02/0.25 (catalog 12-10)
     'glm-5.4':                (1.40, 4.40, 0.26, 0.0),    # catalog 12-10 confirms prior guess 1.4/4.4/0.26
@@ -140,6 +141,7 @@ GO_RATES = {
     'jev-1.14':               (0.042, 0.0, 0.0, 0.0),     # $0.042 in, output free (catalog 12-10)
     'minimax-m4':             (0.80, 3.10, 0.05, 0.0),    # CORRECTED: deployed guess 0.30/1.20/0.06 understated 2.6x (catalog 12-10)
     'muse-ember-1.1-free':    (0.0, 0.0, 0.0, 0.0),       # free SKU (catalog 12-10)
+    'muse-ember-1.1':         (0.07, 0.35, 0.002, 0.0),   # VERIFIED 2026-12-16 via go/v1 models API cost block: $0.07 in / $0.35 out / $0.002 cache-read, no cache-write (paid sibling of muse-ember-1.1-free, appeared in zen/go 12-16)
     'qwen3-embedding-8b':     (0.01, 0.0, 0.0, 0.0),      # embedding: $0.01/1M in (catalog 12-10)
     'subq-savant-1.4-free':   (0.0, 0.0, 0.0, 0.0),       # free SKU (catalog 12-10)
     'text-embedding-3-small': (0.02, 0.0, 0.0, 0.0),      # embedding: $0.02/1M in (catalog 12-10)
